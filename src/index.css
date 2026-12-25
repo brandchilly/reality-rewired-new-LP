@@ -123,23 +123,27 @@ main > section { padding-block: 64px; }
 .problem:last-child h3 { font-size: 32px; line-height: 1.08; }
 
 /* 01 02 03 line above the phases: --p (0 to 1) is set from the scroll position in motion.js */
+.path { width: min(1040px, 100%); margin-inline: auto; }
 .track { position: relative; display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin-bottom: 26px; justify-items: center; --p: 0; }
 .track > i { position: absolute; top: 50%; left: calc((100% - 32px) / 6); right: calc((100% - 32px) / 6); height: 4px; margin-top: -2px; border-radius: 9px; background: rgb(255 255 255 / 0.14); }
 .track > i::before { content: ''; position: absolute; inset: 0; border-radius: inherit; background: var(--metal); box-shadow: 0 0 18px rgb(238 187 85 / 0.5); transform: scaleX(var(--p)); transform-origin: 0 0; }
-.track b { position: relative; display: grid; place-items: center; width: 64px; height: 64px; border-radius: 50%; border: 1px solid rgb(238 187 85 / 0.45); background: var(--deep); box-shadow: 0 0 0 7px var(--ink); font: 700 21px/1 var(--display); color: var(--gold); transition: background 0.35s, color 0.35s; }
+.track b { position: relative; display: grid; place-items: center; width: 48px; height: 48px; border-radius: 50%; border: 1px solid rgb(238 187 85 / 0.45); background: var(--deep); box-shadow: 0 0 0 7px var(--ink); font: 700 17px/1 var(--display); color: var(--gold); transition: background 0.35s, color 0.35s; }
 .track b.on { background: var(--gold); color: var(--ink); }
 
-.phase { display: flex; flex-direction: column; min-height: 450px; padding: 30px; }
+.phase { display: flex; flex-direction: column; min-height: 300px; padding: 22px; border-radius: 26px; }
+.phase .tile { width: 52px; height: 52px; border-radius: 17px; }
+.phase .icon { width: 28px; }
 .phase:nth-child(1) { --bg: linear-gradient(170deg, var(--emerald), var(--deep)); }
 .phase:nth-child(2) { --bg: linear-gradient(170deg, #1b7a5d, var(--emerald)); }
 .phase:nth-child(2) p { color: #cfe3da; }
-.phase-top { display: flex; align-items: start; justify-content: space-between; margin-bottom: auto; padding-bottom: 60px; }
+.phase-top { display: flex; align-items: start; justify-content: space-between; margin-bottom: auto; padding-bottom: 28px; }
 .phase:nth-child(3) .chip { background: var(--ink); }
-.phase h3 { font-size: clamp(52px, 5vw, 72px); line-height: 0.95; letter-spacing: -0.055em; }
-.phase h4 { margin-top: 12px; font-size: 20px; line-height: 1.2; letter-spacing: -0.02em; color: inherit; }
+.phase h3 { font-size: 44px; line-height: 0.95; letter-spacing: -0.055em; }
+.phase h4 { margin-top: 8px; font-size: 18px; line-height: 1.2; letter-spacing: -0.02em; color: inherit; }
 .meter { display: block; height: 10px; border-radius: 9px; background: rgb(255 255 255 / 0.13); overflow: hidden; }
 .meter > i { display: block; width: var(--v); height: 100%; border-radius: 9px; background: var(--metal); }
-.phase .meter { margin-top: 26px; }
+.phase p { font-size: 15px; line-height: 1.5; }
+.phase .meter { height: 7px; margin-top: 18px; }
 .phase:nth-child(3) .meter { background: rgb(4 17 13 / 0.2); }
 .phase:nth-child(3) .meter > i { background: var(--ink); }
 
@@ -290,7 +294,7 @@ footer .fine { max-width: 720px; margin: 28px 0 36px; }
   .problem h3, .problem:last-child h3 { font-size: 19px; line-height: 1.2; }
   .problem .tile { width: 58px; height: 58px; border-radius: 19px; }
   .problem .icon { width: 32px; }
-  .phase { min-height: 0; padding: 24px; }
+  .phase { min-height: 0; padding: 20px; }
   /* phones: the line runs down the left, one number per card */
   .path { display: grid; grid-template-columns: 44px 1fr; gap: 12px; }
   .path .grid { grid-auto-rows: 1fr; }
@@ -300,7 +304,7 @@ footer .fine { max-width: 720px; margin: 28px 0 36px; }
   .track b { width: 44px; height: 44px; font-size: 16px; }
   .controls { padding: 20px 12px 2px; }
   .join .controls span { visibility: hidden; width: 0; }
-  .phase-top { padding-bottom: 36px; }
+  .phase-top { padding-bottom: 22px; }
   .person { flex-direction: row; justify-content: start; gap: 16px; padding: 20px; }
   .daylight { margin: 20px 6px; border-radius: 36px; }
   .daylight .wrap { width: calc(100% - 28px); }
