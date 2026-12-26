@@ -7,6 +7,8 @@
   "assets": {
     "directory": "./dist",
     "binding": "ASSETS",
-    "run_worker_first": ["/video/*"]
-  }
+    "run_worker_first": ["/api/*", "/video/*"]
+  },
+  // Bookings for /admin. The tables are created by worker/crm.js.
+  "d1_databases": [{ "binding": "DB", "database_name": "reality-rewired-crm", "database_id": "1ed24da0-67ce-4f7f-a2e2-85e902bafa62" }]
 }

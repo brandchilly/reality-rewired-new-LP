@@ -25,4 +25,5 @@ const cutVideos = {
 export default defineConfig({
   base: './', // relative paths, so the page works in a GitHub Pages subfolder and on its own domain
   plugins: [react(), cutVideos],
+  build: { rolldownOptions: { input: ['index.html', 'admin.html'] } }, // the landing page and /admin
 })

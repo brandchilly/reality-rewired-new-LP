@@ -1,9 +1,12 @@
-// Plays the videos on Cloudflare. It refuses files over 25 MiB and always sends whole files, but iPhones ask for parts.
+import { api } from './crm.js'
+
+// /api/* is the bookings database (crm.js). The rest of this file plays the videos on Cloudflare. It refuses files over 25 MiB and always sends whole files, but iPhones ask for parts.
 // So vite.config.js cuts every video into pieces when Cloudflare builds the site, and this joins the ones a browser asks for.
-// Only /video/* comes through here (see wrangler.jsonc).
+// Only /api/* and /video/* come through here (see wrangler.jsonc).
 export default {
   async fetch(request, env) {
     const { pathname, origin } = new URL(request.url)
+    if (pathname.startsWith('/api/')) return api(request, env)
     const get = (path) => env.ASSETS.fetch(new URL(path, origin))
     const { piece, sizes } = await (await get('/video/index.json')).json()
     const size = sizes[pathname]

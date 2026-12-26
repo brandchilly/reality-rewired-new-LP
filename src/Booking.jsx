@@ -2,12 +2,22 @@ import { useEffect, useRef, useState } from 'react'
 import { SITE } from './content'
 
 // Same backend as learn.coachjyotirani.com, so bookings land in the existing Leads CRM.
+// Every booking is also saved in our own database (worker/crm.js), shown at /admin.
 const API = import.meta.env.VITE_API_URL || `${SITE}/api`
 
 const MONTHLY = ['Below ₹3L', '₹3L–5L', '₹5L–10L', '₹10L–25L', '₹25L+']
 const YEARLY = ['Below ₹12L', '₹12L–60L', '₹60L–1.2Cr', '₹1.2Cr–3Cr', '₹3Cr+']
 const ROLES = ['Business Owner', 'Founder', 'Entrepreneur', 'Others']
 const UTM = ['utm_source', 'utm_medium', 'utm_campaign', 'utm_term', 'utm_content', 'fbclid', 'gclid']
+
+const REFUSED = [400, 409, 422] // wrong details or the time was taken
+const post = (url, lead) => fetch(url, {
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify(lead),
+  keepalive: true, // still arrives if the visitor closes the page
+  signal: AbortSignal.timeout(15000),
+}).catch(() => null)
 
 const ist = (iso, opts) => new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolkata', ...opts }).format(new Date(iso))
 const day = (iso) => ist(iso, { weekday: 'short', day: 'numeric', month: 'short' })
@@ -61,31 +71,32 @@ export default function Booking({ onClose }) {
     setError('')
     setStatus('sending')
     const params = new URLSearchParams(location.search)
-    try {
-      const res = await fetch(`${API}/leads`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          name: f.name.trim(),
-          slot_start: f.slot_start,
-          whatsapp: f.code + digits,
-          email: f.email.trim(),
-          business_type: f.business_type,
-          revenue: f.revenue,
-          yearly_revenue: f.yearly_revenue,
-          challenge: f.challenge.trim(),
-          website: f.website,
-          utm: Object.fromEntries(UTM.filter((k) => params.get(k)).map((k) => [k, params.get(k)])),
-          landing_url: location.href,
-          referrer: document.referrer,
-        }),
-      })
-      if (res.ok) return setStatus('done')
+    const lead = {
+      name: f.name.trim(),
+      slot_start: f.slot_start,
+      whatsapp: f.code + digits,
+      email: f.email.trim(),
+      business_type: f.business_type,
+      revenue: f.revenue,
+      yearly_revenue: f.yearly_revenue,
+      challenge: f.challenge.trim(),
+      website: f.website,
+      utm: Object.fromEntries(UTM.filter((k) => params.get(k)).map((k) => [k, params.get(k)])),
+      landing_url: location.href,
+      referrer: document.referrer,
+    }
+    let res = await post(`${API}/leads`, lead)
+    if (!REFUSED.includes(res?.status)) {
+      const own = await post('/api/leads', { ...lead, synced: Boolean(res?.ok) })
+      if (res?.ok || own?.ok) return setStatus('done') // one of the two has it, so the booking is safe
+      res = own
+    }
+    if (!res) {
+      setError('Could not save. Please check your internet and try again.')
+    } else {
       const { detail } = await res.json().catch(() => ({}))
       setError(typeof detail === 'string' ? detail : 'Could not save. Please check your details and try again.')
       if (res.status === 400 || res.status === 409) reloadSlots() // the slot was taken or has expired
-    } catch {
-      setError('Could not save. Please check your internet and try again.')
     }
     setStatus('form')
   }
