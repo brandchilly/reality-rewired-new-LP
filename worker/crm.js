@@ -1,8 +1,13 @@
-// Bookings database (Cloudflare D1, binding DB) and the login behind /admin.
-// ADMIN_ID and ADMIN_PASSWORD are Secrets in the Cloudflare dashboard. Never write them in this repo, it is public.
+// Bookings database (Cloudflare D1, binding DB), the ₹99 payment (Razorpay), the calendar and the login behind /admin.
+// ADMIN_ID, ADMIN_PASSWORD, RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET are Secrets in the Cloudflare dashboard.
+// Never write them in this repo, it is public.
 const STATUSES = ['New', 'Contacted', 'Call done', 'Won', 'Not a fit', 'No show', 'Cancelled']
 const SESSION = 12 * 60 * 60 // seconds
 const COOKIE = '__Host-crm'
+const OLD_SLOTS = 'https://learn.coachjyotirani.com/api/slots' // the other website books the same coach
+const RAZORPAY = 'https://api.razorpay.com/v1/payment_links'
+const PRICE = 9900 // paise, so 99 rupees. The page says it too: CTA in src/content.js and src/Booking.jsx
+const TIME = /^([01]\d|2[0-3]):[0-5]\d$/ // start of a call, India time
 const LIMIT = 2000 // shortcut: /admin loads the newest 2000 bookings at once, add pages when there are more
 
 const TABLES = [
@@ -12,6 +17,10 @@ const TABLES = [
     utm TEXT NOT NULL, landing_url TEXT NOT NULL, referrer TEXT NOT NULL, synced INTEGER NOT NULL,
     status TEXT NOT NULL DEFAULT 'New', paid INTEGER NOT NULL DEFAULT 0, notes TEXT NOT NULL DEFAULT '')`,
   'CREATE TABLE IF NOT EXISTS attempts (who TEXT NOT NULL, at INTEGER NOT NULL)',
+  'CREATE TABLE IF NOT EXISTS settings (name TEXT PRIMARY KEY, value TEXT NOT NULL)',
+  // token = the visitor's secret ticket, which links their browser to their booking
+  `CREATE TABLE IF NOT EXISTS payments (token TEXT PRIMARY KEY, lead_id INTEGER NOT NULL,
+    link_id TEXT NOT NULL DEFAULT '', url TEXT NOT NULL DEFAULT '', payment_id TEXT NOT NULL DEFAULT '')`,
 ]
 let ready = false
 
@@ -54,31 +63,173 @@ async function loggedIn(request, key) {
   return Boolean(expires) && Number(expires) > Date.now() && (await same(key, signature, await sign(key, expires)))
 }
 
-// Long text is cut, not refused: by now the other CRM may have accepted this booking already.
-async function saveLead(request, body, db) {
+// weekly = start times for Sunday to Saturday, dates = days that differ from the week,
+// notice = hours before the first bookable call, ahead = how many days the calendar shows.
+// Until the admin saves, every time on the Availability page is open: 7 am to 9 pm, all week.
+const FIRST = { weekly: Array(7).fill(Array.from({ length: 15 }, (_, i) => `${String(i + 7).padStart(2, '0')}:00`)), dates: {}, notice: 72, ahead: 14 }
+const india = (ms) => new Date(ms + 5.5 * 60 * 60 * 1000).toISOString().slice(0, 10)
+
+async function savedTimes(db) {
+  const row = await db.prepare("SELECT value FROM settings WHERE name = 'availability'").first()
+  return row && JSON.parse(row.value)
+}
+
+async function saveTimes(body, db) {
+  const times = (v) => Array.isArray(v) && v.length <= 48 && v.every((t) => typeof t === 'string' && TIME.test(t)) && [...new Set(v)].sort()
+  const weekly = Array.isArray(body.weekly) && body.weekly.length === 7 && body.weekly.map(times)
+  const dates = Object.entries(body.dates ?? {}).filter(([date]) => date >= india(Date.now())).map(([date, v]) => [date, times(v)])
+  const between = (n, min, max) => Number.isInteger(n) && n >= min && n <= max
+  if (!weekly || !weekly.every(Boolean) || dates.length > 400 || !dates.every(([date, v]) => /^\d{4}-\d\d-\d\d$/.test(date) && v)
+    || !between(body.notice, 0, 720) || !between(body.ahead, 1, 60)) return fail(400, 'Please check the times.')
+  const value = { weekly, dates: Object.fromEntries(dates), notice: body.notice, ahead: body.ahead }
+  await db.prepare("INSERT INTO settings (name, value) VALUES ('availability', ?) ON CONFLICT (name) DO UPDATE SET value = excluded.value").bind(JSON.stringify(value)).run()
+  return json({ ...value, saved: true })
+}
+
+// The times visitors can pick: the admin's times without the ones already booked here or on the other website.
+async function calendar(db) {
+  const now = Date.now()
+  const [saved, booked, old] = await Promise.all([
+    savedTimes(db),
+    db.prepare("SELECT slot_start FROM leads WHERE slot_start > ? AND status <> 'Cancelled'").bind(new Date(now).toISOString()).all(),
+    fetch(OLD_SLOTS, { signal: AbortSignal.timeout(4000) }).then((res) => (res.ok ? res.json() : null)).catch(() => null),
+  ])
+  const { weekly, dates, notice, ahead } = saved ?? FIRST
+  const taken = new Set(booked.results.map((l) => l.slot_start))
+  for (const s of old?.days?.flatMap((d) => d.slots) ?? []) if (!s.available) taken.add(new Date(s.start).toISOString())
+
+  return Array.from({ length: ahead }, (_, i) => india(now + i * 24 * 60 * 60 * 1000)).map((date) => ({
+    date,
+    slots: (dates[date] ?? weekly[new Date(date).getUTCDay()]).map((t) => `${date}T${t}:00+05:30`)
+      .filter((start) => new Date(start).getTime() > now + notice * 60 * 60 * 1000)
+      .map((start) => ({ start, available: !taken.has(new Date(start).toISOString()) })),
+  })).filter((d) => d.slots.length)
+}
+
+const payments = (env) => (!env.RAZORPAY_KEY_ID || !env.RAZORPAY_KEY_SECRET ? 'off' : env.RAZORPAY_KEY_ID.trim().startsWith('rzp_test_') ? 'test' : 'live')
+
+async function razorpay(env, path, body) {
+  const res = await fetch(RAZORPAY + path, {
+    method: body ? 'POST' : 'GET',
+    headers: { Authorization: `Basic ${btoa(`${env.RAZORPAY_KEY_ID.trim()}:${env.RAZORPAY_KEY_SECRET.trim()}`)}`, 'Content-Type': 'application/json' },
+    body: body && JSON.stringify(body),
+    signal: AbortSignal.timeout(10000),
+  })
+  const data = await res.json()
+  if (!res.ok) throw Object.assign(new Error(`Razorpay ${res.status}: ${data.error?.description}`), { status: res.status })
+  return data
+}
+
+const findBooking = (db, token) => db.prepare('SELECT * FROM payments p JOIN leads l ON l.id = p.lead_id WHERE p.token = ?').bind(text(token, 64)).first()
+
+// 'paid', or how the link stands at Razorpay. Only Razorpay's own answer counts: anyone can type the address visitors come back on.
+async function payStatus(env, db, booking) {
+  if (booking.paid) return 'paid'
+  if (!booking.link_id || payments(env) === 'off') return 'none'
+  const link = await razorpay(env, `/${booking.link_id}`)
+  if (link.status === 'paid') {
+    await db.batch([
+      db.prepare('UPDATE leads SET paid = 1 WHERE id = ?').bind(booking.lead_id),
+      db.prepare('UPDATE payments SET payment_id = ? WHERE token = ?').bind(link.payments?.[0]?.payment_id ?? link.id, booking.token),
+    ])
+  }
+  return link.status
+}
+
+// The first card: name, email and number. Saved before paying, so people who stop there can still be called.
+async function start(request, body, env, db) {
   if (body.website) return json({ ok: true }) // honeypot, only bots fill it
   const name = text(body.name, 200)
-  const whatsapp = text(body.whatsapp, 25)
-  const slot = new Date(text(body.slot_start, 40))
-  if (!name || !/^\+?\d{10,}$/.test(whatsapp) || Number.isNaN(slot.getTime())) return fail(400, 'Please check your name, WhatsApp number and time.')
+  const email = text(body.email, 200)
+  const whatsapp = text(body.whatsapp, 20)
+  if (!name || !/^\+?\d{10,}$/.test(whatsapp) || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return fail(400, 'Please check your name, email and WhatsApp number.')
   if ((await tooMany(request, db, 'lead', 30, 60)).blocked) return fail(429, 'Too many tries. Please try again later.')
 
+  let booking = await findBooking(db, body.token)
+  if (booking?.slot_start) booking = null // that one is finished, this is a new one
+  const token = booking?.token ?? crypto.randomUUID()
+  let status = 'none'
+  if (booking) {
+    status = await payStatus(env, db, booking).catch((e) => {
+      if (e.status >= 400 && e.status < 500) return 'gone' // for example a test link after switching to live keys
+      throw e
+    })
+    if (status === 'paid') return json({ token, url: null }) // never charge twice
+    await db.prepare('UPDATE leads SET name = ?, email = ?, whatsapp = ? WHERE id = ?').bind(name, email, whatsapp, booking.lead_id).run()
+  } else {
+    if (!(await calendar(db)).some((d) => d.slots.some((s) => s.available))) return fail(409, 'No times are open right now. Please check back soon.')
+    const utm = JSON.stringify(body.utm ?? {})
+    const lead = {
+      created_at: new Date().toISOString(), slot_start: '', name, whatsapp, email, business_type: '', revenue: '', yearly_revenue: '', challenge: '',
+      utm: utm.length > 2000 ? '{}' : utm, landing_url: text(body.landing_url, 1000), referrer: text(body.referrer, 1000), synced: 0,
+    }
+    const columns = Object.keys(lead)
+    const { id } = await db.prepare(`INSERT INTO leads (${columns}) VALUES (${columns.map(() => '?')}) RETURNING id`).bind(...Object.values(lead)).first()
+    await db.prepare('INSERT INTO payments (token, lead_id) VALUES (?, ?)').bind(token, id).run()
+    booking = { lead_id: id }
+  }
+  if (payments(env) === 'off') return json({ token, url: null })
+  if (status === 'created') return json({ token, url: booking.url })
+
+  try {
+    const link = await razorpay(env, '', {
+      amount: PRICE, currency: 'INR', description: '45-min Clarity Call with Jyoti Rani', customer: { name, email, contact: whatsapp },
+      notify: { sms: false, email: false }, notes: { booking: String(booking.lead_id) },
+      callback_url: `${new URL(request.url).origin}/?booking=${token}`, callback_method: 'get',
+    })
+    await db.prepare('UPDATE payments SET link_id = ?, url = ? WHERE token = ?').bind(link.id, link.short_url, token).run()
+    return json({ token, url: link.short_url })
+  } catch (e) {
+    console.error(e)
+    return json({ token, detail: 'The payment page did not open. Please check your number and email, then try again.' }, 502)
+  }
+}
+
+// Where a visitor stands, for example when they come back from Razorpay.
+async function progress(body, env, db) {
+  const booking = await findBooking(db, body.token)
+  if (!booking || booking.slot_start) return fail(404, 'Please start again.')
+  const { name, email, whatsapp, utm, landing_url, referrer, url } = booking
+  const paid = payments(env) === 'off' || (await payStatus(env, db, booking)) === 'paid'
+  return json({ paid, url, lead: { name, email, whatsapp, utm: JSON.parse(utm), landing_url, referrer } })
+}
+
+// The questions, after paying. Long text is cut, not refused: by now the other CRM may have accepted this booking already.
+async function book(body, env, db) {
+  const booking = await findBooking(db, body.token)
+  if (!booking) return fail(404, 'Please start again.')
+  if (booking.slot_start) return fail(400, 'Your call is already booked.')
+  if (payments(env) !== 'off' && (await payStatus(env, db, booking)) !== 'paid') return fail(402, 'We have not received your payment yet.')
+
+  if (body.unfit === true) { // below the lowest income, but they have paid, so the admin must see them
+    await db.prepare("UPDATE leads SET business_type = ?, revenue = ?, status = 'Not a fit' WHERE id = ? AND slot_start = ''")
+      .bind(text(body.business_type, 100), text(body.revenue, 100), booking.lead_id).run()
+    return json({ ok: true })
+  }
+  const slot = new Date(text(body.slot_start, 40))
+  if (Number.isNaN(slot.getTime())) return fail(400, 'Please pick a time.')
   const slotStart = slot.toISOString()
   const synced = body.synced === true
-  // The other CRM checks its own times. Only when it could not be reached do we have to.
-  if (!synced && (await db.prepare("SELECT id FROM leads WHERE slot_start = ? AND status <> 'Cancelled' LIMIT 1").bind(slotStart).first())) {
-    return fail(409, 'This time was just taken. Please pick another one.')
-  }
-  const lead = {
-    created_at: new Date().toISOString(), slot_start: slotStart, name, whatsapp,
-    email: text(body.email, 200), business_type: text(body.business_type, 100), revenue: text(body.revenue, 100),
-    yearly_revenue: text(body.yearly_revenue, 100), challenge: text(body.challenge, 5000),
-    utm: JSON.stringify(body.utm ?? {}).slice(0, 2000), landing_url: text(body.landing_url, 1000), referrer: text(body.referrer, 1000),
-    synced: Number(synced),
-  }
-  const columns = Object.keys(lead)
-  await db.prepare(`INSERT INTO leads (${columns}) VALUES (${columns.map(() => '?')})`).bind(...Object.values(lead)).run()
-  return json({ ok: true }, 201)
+  const gone = () => fail(409, 'This time was just taken. Please pick another one.')
+  // The old CRM checked the time already when it took the booking. Otherwise we have to.
+  if (!synced && !(await calendar(db)).some((d) => d.slots.some((s) => s.available && new Date(s.start).toISOString() === slotStart))) return gone()
+
+  // One step, so two people pressing the button together cannot both get the time.
+  const { results } = await db.prepare(`UPDATE leads SET slot_start = ?, business_type = ?, revenue = ?, yearly_revenue = ?, challenge = ?, synced = ?, status = 'New'
+    WHERE id = ? AND slot_start = '' AND (? OR NOT EXISTS (SELECT 1 FROM leads WHERE slot_start = ? AND status <> 'Cancelled')) RETURNING id`)
+    .bind(slotStart, text(body.business_type, 100), text(body.revenue, 100), text(body.yearly_revenue, 100), text(body.challenge, 5000), Number(synced),
+      booking.lead_id, Number(synced), slotStart).run()
+  return results.length ? json({ ok: true }, 201) : gone()
+}
+
+// Some people pay and close the page before Razorpay sends them back, so the admin list asks Razorpay again.
+// shortcut: checks the 30 newest unpaid bookings of the last 7 days, use a Razorpay webhook when there are more
+async function findPaid(env, db) {
+  if (payments(env) === 'off') return
+  const since = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString()
+  const { results } = await db.prepare(`SELECT * FROM payments p JOIN leads l ON l.id = p.lead_id
+    WHERE l.paid = 0 AND p.link_id <> '' AND p.payment_id = '' AND l.created_at > ? ORDER BY l.id DESC LIMIT 30`).bind(since).all()
+  await Promise.all(results.map((booking) => payStatus(env, db, booking).catch(console.error)))
 }
 
 async function updateLead(id, body, db) {
@@ -106,7 +257,10 @@ async function route(request, env) {
     await db.batch(TABLES.map((sql) => db.prepare(sql)))
     ready = true
   }
-  if (where === 'POST /api/leads') return saveLead(request, body, db)
+  if (where === 'GET /api/slots') return json({ days: await calendar(db) })
+  if (where === 'POST /api/start') return start(request, body, env, db)
+  if (where === 'POST /api/progress') return progress(body, env, db)
+  if (where === 'POST /api/book') return book(body, env, db)
   if (!pathname.startsWith('/api/admin/')) return fail(404, 'Not found.')
 
   const id = env.ADMIN_ID?.trim()
@@ -116,9 +270,15 @@ async function route(request, env) {
   if (!(await loggedIn(request, key))) return fail(401, 'Please log in.')
 
   if (where === 'GET /api/admin/leads') {
-    const { results } = await db.prepare('SELECT * FROM leads ORDER BY id DESC LIMIT ?').bind(LIMIT).all()
-    return json({ leads: results, statuses: STATUSES, full: results.length === LIMIT })
+    await findPaid(env, db)
+    const { results } = await db.prepare('SELECT l.*, p.payment_id FROM leads l LEFT JOIN payments p ON p.lead_id = l.id ORDER BY l.id DESC LIMIT ?').bind(LIMIT).all()
+    return json({ leads: results, statuses: STATUSES, full: results.length === LIMIT, payments: payments(env) })
   }
+  if (where === 'GET /api/admin/availability') {
+    const saved = await savedTimes(db)
+    return json({ ...(saved ?? FIRST), saved: Boolean(saved) })
+  }
+  if (where === 'PUT /api/admin/availability') return saveTimes(body, db)
   const [, lead] = /^PATCH \/api\/admin\/leads\/(\d+)$/.exec(where) ?? []
   return lead ? updateLead(Number(lead), body, db) : fail(404, 'Not found.')
 }

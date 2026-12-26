@@ -283,16 +283,46 @@ footer .fine { max-width: 720px; margin: 28px 0 36px; }
 .booking { width: min(560px, 100% - 24px); max-height: 92dvh; margin: auto; padding: 0; border: var(--line); border-radius: 32px; background: var(--deep); color: var(--sage); overscroll-behavior: contain; }
 .booking::backdrop { background: rgb(4 17 13 / 0.8); backdrop-filter: blur(10px); }
 .booking-body { position: relative; padding: 28px; }
-.booking h2 { font-size: 34px; margin: 16px 0 22px; }
-.booking form { display: grid; gap: 14px; }
-.booking form[hidden] { display: none; }
-.booking label { display: grid; align-content: end; gap: 6px; font-size: 14px; font-weight: 500; color: var(--ivory); }
-.booking input, .booking select, .booking textarea { width: 100%; padding: 13px 16px; border: 1px solid rgb(255 255 255 / 0.16); border-radius: 16px; background: var(--ink); color: var(--ivory); font: 400 16px/22px Inter, sans-serif; resize: vertical; color-scheme: dark; }
-.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
-.phone { display: grid; grid-template-columns: 82px 1fr; gap: 12px; }
-.booking .cta { width: 100%; min-height: 58px; margin: 6px 0 0; padding: 12px; }
-.booking .fine { text-align: center; }
-.booking [role='status'] p { margin-bottom: 12px; font-size: 18px; line-height: 28px; }
+.booking h2 { font-size: 30px; margin: 12px 0 18px; }
+.booking form { display: grid; grid-template-columns: minmax(0, 1fr); } /* the long row of dates scrolls, it must not stretch the card */
+.progress { display: grid; grid-template-columns: 1fr auto; gap: 8px; font-size: 14px; line-height: 20px; }
+.progress i { grid-column: 1 / -1; height: 6px; border-radius: 9px; overflow: hidden; background: var(--emerald); }
+.progress i::before { content: ''; display: block; width: var(--done); height: 100%; border-radius: inherit; background: var(--metal); transition: width 0.35s; }
+.question { margin-top: 26px; }
+.question h3:focus, .booked h3:focus { outline: none; }
+.question p { margin-top: 6px; font-size: 15px; }
+.answer { min-height: 148px; padding-top: 18px; }
+.booking input, .booking select, .booking textarea { width: 100%; padding: 16px; border: 1px solid rgb(255 255 255 / 0.18); border-radius: 16px; background: var(--ink); color: var(--ivory); font: 400 17px/24px Inter, sans-serif; resize: vertical; color-scheme: dark; }
+.dates button, .times button, .choices button { border: 1px solid rgb(255 255 255 / 0.18); border-radius: 14px; background: none; color: var(--ivory); font-size: 15px; line-height: 20px; font-weight: 600; }
+.booking [aria-pressed='true'] { border-color: transparent; background: var(--metal); color: var(--ink); }
+.dates { display: flex; gap: 8px; margin: 0 -28px; padding: 3px 28px 12px; overflow-x: auto; scroll-padding-inline: 28px; scrollbar-width: thin; scrollbar-color: var(--light) transparent; }
+.dates button { flex: 0 0 64px; padding: 11px 0; font-size: 13px; }
+.dates b { display: block; font: 700 21px/26px var(--display); }
+.times { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 8px; margin-top: 8px; }
+.times button { padding: 13px 4px; }
+.times button:disabled { opacity: 0.4; text-decoration: line-through; cursor: not-allowed; }
+.picked { margin-top: 14px; color: var(--champagne); }
+.choices { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.choices button { padding: 17px 8px; font-size: 16px; }
+.phone { display: grid; grid-template-columns: 88px 1fr; gap: 10px; }
+.booking .details { gap: 14px; }
+.details label { display: grid; gap: 6px; color: var(--ivory); font-size: 14px; line-height: 20px; font-weight: 500; }
+.details .move { margin-top: 8px; }
+.details .fine { margin-top: 0; }
+.wait { font-size: 17px; }
+.wait h3:focus { outline: none; }
+.wait h3 + p { margin-top: 8px; }
+.wait .error { margin-top: 12px; }
+.unfit { margin-top: 18px; padding: 20px; border: 1px solid rgb(238 187 85 / 0.45); border-radius: 18px; background: rgb(238 187 85 / 0.1); color: var(--ivory); }
+.unfit h4 { font-size: 21px; color: var(--champagne); }
+.unfit p { margin-top: 6px; }
+.answer .error { margin-top: 12px; }
+.move { display: flex; gap: 12px; margin-top: 22px; }
+.back { flex: none; padding: 0 24px; min-height: 58px; border: 1px solid rgb(255 255 255 / 0.18); border-radius: 99px; background: none; color: var(--ivory); font-weight: 600; }
+.booking .cta { flex: 1; min-height: 58px; margin: 0; padding: 12px; font-size: 18px; }
+.booking .fine { margin-top: 18px; text-align: center; }
+.booked { font-size: 18px; line-height: 28px; }
+.booked h3 { margin: 6px 0 14px; font-size: 28px; color: var(--champagne); }
 .booking .trap { position: absolute; left: -9999px; width: 1px; }
 .error { color: #ffb4a2; }
 .link { padding: 0; border: 0; background: none; color: var(--champagne); text-decoration: underline; }

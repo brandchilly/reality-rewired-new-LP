@@ -14,13 +14,38 @@ export function fakeD1() {
   return { prepare, batch: async (list) => { const out = []; for (const s of list) out.push(await s.run()); return out } }
 }
 
+// The old CRM's calendar and Razorpay. Tests never touch the real ones.
+let old = null
+const razorpay = { links: {}, down: false }
+globalThis.fetch = async (url, { method, headers, body } = {}) => {
+  if (url === 'https://learn.coachjyotirani.com/api/slots') return old ? Response.json({ days: old }) : new Response('', { status: 503 })
+  assert.ok(url.startsWith('https://api.razorpay.com/v1/payment_links'), url)
+  assert.equal(headers.Authorization, `Basic ${btoa('rzp_test_1:key-secret')}`)
+  if (razorpay.down) return Response.json({ error: { description: 'down' } }, { status: 500 })
+  if (method === 'GET') {
+    const link = razorpay.links[url.split('/').pop()]
+    return link ? Response.json(link) : Response.json({ error: { description: 'no such link' } }, { status: 400 })
+  }
+  const id = `plink_${Object.keys(razorpay.links).length + 1}`
+  razorpay.links[id] = { ...JSON.parse(body), id, short_url: `https://rzp.io/i/${id}`, status: 'created', payments: null }
+  return Response.json(razorpay.links[id])
+}
+const pay = (url) => Object.assign(razorpay.links[url.split('/').pop()], { status: 'paid', payments: [{ payment_id: 'pay_1' }] })
 const env = { DB: fakeD1(), ADMIN_ID: 'jyoti', ADMIN_PASSWORD: 'test-password-1' }
 const call = (method, path, body, { cookie, ip = '1.1.1.1', origin = 'https://x.test', use = env } = {}) =>
   worker.fetch(new Request(`https://x.test/api${path}`, {
     method, body: body && JSON.stringify(body), headers: { Origin: origin, 'CF-Connecting-IP': ip, ...(cookie && { Cookie: cookie }) },
   }), use)
 const login = async () => (await call('POST', '/admin/login', { id: 'jyoti', password: 'test-password-1' })).headers.get('Set-Cookie')
-const lead = { name: 'Asha', whatsapp: '+919876543210', slot_start: '2027-01-05T14:00:00+05:30', email: 'a@x.test', revenue: '₹5L–10L', utm: { utm_source: 'ig' }, synced: true }
+const DAY = 24 * 60 * 60 * 1000
+const date = (n) => new Date(Date.now() + 5.5 * 60 * 60 * 1000 + n * DAY).toISOString().slice(0, 10)
+const at = (n, time) => `${date(n)}T${time}:00+05:30`
+const person = { name: 'Asha', whatsapp: '+919876543210', email: 'a@x.test', utm: { utm_source: 'ig' } }
+const answers = { business_type: 'Founder', revenue: '₹5L–10L', yearly_revenue: '₹60L–1.2Cr', challenge: 'Stuck' }
+const start = async (change, opts) => { const res = await call('POST', '/start', { ...person, ...change }, opts); return { status: res.status, ...(await res.json()) } }
+const progress = async (token, opts) => { const res = await call('POST', '/progress', { token }, opts); return { status: res.status, ...(await res.json()) } }
+const book = async (token, slot_start, change, opts) => (await call('POST', '/book', { token, slot_start, ...answers, ...change }, opts)).status
+const list = async (use = env) => (await (await call('GET', '/admin/leads', null, { use, cookie: (await login()).split(';')[0] })).json()).leads
 
 test('login is needed for every booking', async () => {
   const good = (await login()).split(';')[0]
@@ -51,27 +76,117 @@ test('five wrong passwords block that visitor only', async () => {
   assert.ok(await login())
 })
 
-test('save, read and change bookings', async () => {
+test('without Razorpay keys the questions open right away', async () => {
   const cookie = (await login()).split(';')[0]
-  const list = async () => (await (await call('GET', '/admin/leads', null, { cookie })).json()).leads
-  const save = (change, opts) => call('POST', '/leads', { ...lead, ...change }, opts)
+  for (const bad of [{ name: ' ' }, { whatsapp: '12' }, { email: 'a@b' }, { name: { a: 1 } }]) assert.equal((await start(bad)).status, 400)
+  assert.equal((await start({}, { origin: 'https://evil.test' })).status, 403)
+  assert.equal((await start({ website: 'bot' })).token, undefined)
+  assert.equal((await list()).length, 0)
 
-  assert.equal((await save()).status, 201)
-  assert.equal((await save({ website: 'bot' })).status, 200)
-  for (const bad of [{ name: ' ' }, { whatsapp: '12' }, { slot_start: 'soon' }, { name: { a: 1 } }]) assert.equal((await save(bad)).status, 400)
-  assert.equal((await save({}, { origin: 'https://evil.test' })).status, 403)
-  assert.equal((await save({ synced: false })).status, 409) // time already taken
-  assert.equal((await save({ synced: false, slot_start: '2027-01-05T15:00:00+05:30', name: "Robert'); DROP TABLE leads;--" })).status, 201)
+  const { token, url } = await start({ name: "Robert'); DROP TABLE leads;--" })
+  assert.equal(url, null)
+  assert.deepEqual((await progress(token)).lead, { ...person, name: "Robert'); DROP TABLE leads;--", landing_url: '', referrer: '' })
+  assert.equal((await progress('guess')).status, 404)
+  assert.equal(await book('guess', at(5, '11:00')), 404)
+  assert.equal(await book(token, 'soon'), 400)
+  assert.equal(await book(token, at(5, '11:00')), 201)
+  assert.equal(await book(token, at(5, '12:00')), 400) // one booking for each payment
+  assert.equal((await progress(token)).status, 404)
+  assert.notEqual((await start({ token })).token, token) // a finished booking is never overwritten
 
-  const [second, first] = await list()
-  assert.equal(second.synced, 0)
-  assert.equal(second.name, "Robert'); DROP TABLE leads;--")
-  assert.deepEqual([first.name, first.slot_start, first.revenue, first.status, first.paid, first.utm], ['Asha', '2027-01-05T08:30:00.000Z', '₹5L–10L', 'New', 0, '{"utm_source":"ig"}'])
-
+  const first = (await list()).at(-1)
+  assert.deepEqual([first.slot_start, first.revenue, first.status, first.paid, first.synced], [new Date(at(5, '11:00')).toISOString(), '₹5L–10L', 'New', 0, 0])
   const patch = (id, body) => call('PATCH', `/admin/leads/${id}`, body, { cookie })
   assert.equal((await patch(first.id, { status: 'Won', paid: true, notes: 'Called' })).status, 200)
   assert.equal((await patch(first.id, { status: 'Hacked', email: 'x' })).status, 400)
   assert.equal((await patch(999, { paid: true })).status, 404)
-  const [, changed] = await list()
+  const changed = (await list()).at(-1)
   assert.deepEqual([changed.status, changed.paid, changed.notes, changed.email], ['Won', 1, 'Called', 'a@x.test'])
+})
+
+test('with Razorpay keys nobody gets a time without paying', async () => {
+  const use = { ...env, RAZORPAY_KEY_ID: 'rzp_test_1', RAZORPAY_KEY_SECRET: 'key-secret' }
+  const on = { use }
+  const { token, url } = await start({}, on)
+  const link = razorpay.links[url.split('/').pop()]
+  assert.deepEqual([link.amount, link.currency, link.customer.contact, link.callback_url], [9900, 'INR', '+919876543210', `https://x.test/?booking=${token}`])
+
+  assert.equal((await progress(token, on)).paid, false)
+  assert.equal(await book(token, at(6, '11:00'), {}, on), 402)
+  assert.equal(await book(token, at(6, '11:00'), { synced: true, paid: true }, on), 402)
+  assert.equal(await book(token, '', { unfit: true }, on), 402)
+
+  // Came back without paying: same booking and same link, with the corrected name.
+  const again = await start({ token, name: 'Asha K' }, on)
+  assert.deepEqual([again.token, again.url], [token, url])
+  // Paid, then pressed the button again: straight to the questions, no second charge.
+  pay(url)
+  assert.equal((await start({ token }, on)).url, null)
+  assert.equal((await progress(token, on)).paid, true)
+  assert.equal(await book(token, '', { unfit: true, revenue: 'Below ₹3L' }, on), 200)
+  let [mine] = await list(use)
+  assert.deepEqual([mine.status, mine.revenue, mine.paid, mine.payment_id, mine.slot_start], ['Not a fit', 'Below ₹3L', 1, 'pay_1', ''])
+  assert.equal(await book(token, at(6, '11:00'), {}, on), 201) // had picked the wrong range
+  ;[mine] = await list(use)
+  assert.deepEqual([mine.name, mine.status, mine.revenue], ['Asha K', 'New', '₹5L–10L'])
+
+  // Paid but never came back: the admin list still finds the payment.
+  const lost = await start({ name: 'Lost' }, on)
+  pay(lost.url)
+  assert.deepEqual((await list(use))[0].paid, 1)
+
+  // An expired link gets a new one.
+  const slow = await start({ name: 'Slow' }, on)
+  razorpay.links[slow.url.split('/').pop()].status = 'expired'
+  assert.notEqual((await start({ token: slow.token }, on)).url, slow.url)
+
+  // Razorpay down: a clear message, details kept, and nobody gets in.
+  razorpay.down = true
+  const failed = await start({ name: 'Later' }, on)
+  assert.deepEqual([failed.status, failed.url], [502, undefined])
+  assert.equal((await progress(slow.token, on)).status, 500)
+  assert.equal(await book(slow.token, at(6, '12:00'), {}, on), 500)
+  assert.equal((await list(use))[0].name, 'Later')
+  razorpay.down = false
+  assert.equal((await start({ token: failed.token }, on)).token, failed.token)
+})
+
+test('the calendar follows the times set in the admin', async () => {
+  const cookie = (await login()).split(';')[0]
+  const read = async () => (await (await call('GET', '/slots')).json()).days
+  const slots = async (n) => Object.fromEntries(((await read()).find((d) => d.date === date(n))?.slots ?? []).map((s) => [s.start.slice(11, 16), s.available]))
+  const put = (change, opts = { cookie }) => call('PUT', '/admin/availability', { weekly: Array(7).fill(['11:00', '10:00', '12:00']), dates: {}, notice: 24, ahead: 5, ...change }, opts)
+
+  // Nothing saved yet: every time is open, except what the old CRM has sold.
+  old = [{ date: date(4), slots: [{ start: at(4, '12:00'), available: false }, { start: at(4, '15:00'), available: true }] }]
+  const open = await slots(4)
+  assert.deepEqual([Object.keys(open).length, open['07:00'], open['12:00'], open['21:00']], [15, true, false, true])
+  assert.equal((await (await call('GET', '/admin/availability', null, { cookie })).json()).saved, false)
+
+  assert.equal((await put({}, {})).status, 401)
+  for (const bad of [{ weekly: [] }, { weekly: Array(7).fill(['25:00']) }, { weekly: Array(7).fill('11:00') }, { dates: { [date(1)]: ['x'] } }, { dates: { '9999': [] } }, { notice: -1 }, { ahead: 0 }, { ahead: 1.5 }]) {
+    assert.equal((await put(bad)).status, 400, JSON.stringify(bad))
+  }
+  const saved = await (await put({ dates: { [date(2)]: [], [date(3)]: ['19:00'], '2020-01-01': [] } })).json()
+  assert.deepEqual(Object.keys(saved.dates), [date(2), date(3)]) // past days are dropped
+
+  assert.deepEqual((await read()).map((d) => d.date).filter((d) => [date(0), date(2), date(5)].includes(d)), [])
+  assert.deepEqual(await slots(4), { '10:00': true, '11:00': true, '12:00': false })
+  assert.deepEqual(await slots(3), { '19:00': true })
+
+  const [a, b] = [(await start()).token, (await start()).token]
+  assert.equal(await book(a, at(4, '12:00')), 409) // sold on the other website
+  assert.equal(await book(a, at(4, '13:00')), 409) // never offered
+  assert.equal(await book(a, at(2, '10:00')), 409) // day off
+  assert.deepEqual((await Promise.all([book(a, at(4, '10:00')), book(b, at(4, '10:00'))])).sort(), [201, 409])
+  assert.equal((await slots(4))['10:00'], false)
+  const taken = (await list()).find((l) => l.slot_start === new Date(at(4, '10:00')).toISOString())
+  await call('PATCH', `/admin/leads/${taken.id}`, { status: 'Cancelled' }, { cookie })
+  assert.equal((await slots(4))['10:00'], true) // cancelling opens the time again
+  old = null
+  assert.equal((await slots(4))['12:00'], true) // still works when the old CRM is down
+
+  // No open time at all: nobody is asked to pay.
+  await put({ weekly: Array(7).fill([]) })
+  assert.equal((await start()).status, 409)
 })

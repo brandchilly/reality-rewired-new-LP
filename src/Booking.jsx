@@ -1,104 +1,233 @@
 import { useEffect, useRef, useState } from 'react'
 import { SITE } from './content'
 
-// Same backend as learn.coachjyotirani.com, so bookings land in the existing Leads CRM.
-// Every booking is also saved in our own database (worker/crm.js), shown at /admin.
-const API = import.meta.env.VITE_API_URL || `${SITE}/api`
+// Every booking is copied to the Leads CRM of learn.coachjyotirani.com, so both websites never sell the same time.
+// Our own database and the calendar's open times are in worker/crm.js, shown at /admin.
+// Order: details card, ₹99 on Razorpay's page, back here with ?booking=<ticket>, then the questions one by one.
+const OLD = import.meta.env.VITE_API_URL || `${SITE}/api`
 
+const ROLES = ['Business Owner', 'Founder', 'Entrepreneur', 'Others']
 const MONTHLY = ['Below ₹3L', '₹3L–5L', '₹5L–10L', '₹10L–25L', '₹25L+']
 const YEARLY = ['Below ₹12L', '₹12L–60L', '₹60L–1.2Cr', '₹1.2Cr–3Cr', '₹3Cr+']
-const ROLES = ['Business Owner', 'Founder', 'Entrepreneur', 'Others']
 const UTM = ['utm_source', 'utm_medium', 'utm_campaign', 'utm_term', 'utm_content', 'fbclid', 'gclid']
 
-const REFUSED = [400, 409, 422] // wrong details or the time was taken
-const post = (url, lead) => fetch(url, {
-  method: 'POST',
-  headers: { 'Content-Type': 'application/json' },
-  body: JSON.stringify(lead),
-  keepalive: true, // still arrives if the visitor closes the page
-  signal: AbortSignal.timeout(15000),
-}).catch(() => null)
+const digits = (v) => v.replace(/\D/g, '')
+
+// Same questions and messages as the form on learn.coachjyotirani.com. Name, email and number come first, on the details card.
+const STEPS = [
+  { key: 'slot_start', q: 'Pick a date and time for your call', hint: '45-min private call · Times in IST (India time)', ok: (v) => v, error: 'Please pick a time that suits you.' },
+  { key: 'business_type', q: 'Which best describes you?', hint: 'Choose one.', ok: (v) => v, error: 'Please choose one.' },
+  { key: 'revenue', q: 'Current monthly income?', options: MONTHLY, ok: (v) => v, error: 'Please pick a range.' },
+  { key: 'yearly_revenue', q: 'Yearly revenue?', options: YEARLY, ok: (v) => v, error: 'Please pick a range.' },
+  { key: 'challenge', q: 'Biggest money challenge right now?', ok: (v) => v.trim().length >= 3, error: 'A few words is enough.' },
+]
+
+const phoneOk = (code, v) => (code === '+91' ? digits(v).length === 10 : /^\+\d{1,4}$/.test(code) && digits(code + v).length >= 10 && digits(code + v).length <= 13)
+const detailsError = (d) => {
+  if (d.name.trim().length < 2) return 'Please enter your full name.'
+  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(d.email.trim())) return 'Please enter a valid email.'
+  return phoneOk(d.code.trim(), d.phone) ? '' : 'Please enter a valid 10-digit number.'
+}
+
+// The visitor's ticket. Kept in the browser, so somebody who paid and closed the page does not pay twice.
+const TICKET = 'clarity-call'
+const ticket = {
+  get: () => { try { return localStorage.getItem(TICKET) } catch { return null } }, // some private windows block it
+  set: (v) => { try { if (v) localStorage.setItem(TICKET, v); else localStorage.removeItem(TICKET) } catch { /* the address still has it */ } },
+}
 
 const ist = (iso, opts) => new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolkata', ...opts }).format(new Date(iso))
-const day = (iso) => ist(iso, { weekday: 'short', day: 'numeric', month: 'short' })
 const time = (iso) => ist(iso, { hour: 'numeric', minute: '2-digit', hour12: true })
+const full = (iso) => `${ist(iso, { weekday: 'long', day: 'numeric', month: 'long' })}, ${time(iso)} IST`
 
-const Select = ({ label, options, ...props }) => (
-  <label>
-    {label}
-    <select required defaultValue="" {...props}>
-      <option value="" disabled>Select one</option>
-      {options.map((o) => <option key={o}>{o}</option>)}
-    </select>
-  </label>
-)
+const post = (url, body) => fetch(url, {
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify(body),
+  keepalive: true, // still arrives if the visitor closes the page
+  signal: AbortSignal.timeout(20000),
+}).catch(() => null)
+const OFFLINE = 'Could not connect. Please check your internet and try again.'
+const reason = async (res) => {
+  if (!res) return OFFLINE
+  const { detail } = await res.json().catch(() => ({}))
+  return typeof detail === 'string' ? detail : 'Something went wrong. Please try again.'
+}
+
+function Calendar({ days, slot, onPick, onRetry }) {
+  const [date, setDate] = useState(null)
+  if (days === false) return <p role="alert">Times didn't load. Please check your internet. <button type="button" className="link" onClick={onRetry}>Try again</button></p>
+  if (!days) return <p role="status">Loading available times…</p>
+  if (!days.length) return <p>No times are open right now. Please check back soon.</p>
+  const open = days.find((d) => d.date === date) ?? days.find((d) => d.slots.some((s) => s.start === slot)) ?? days[0]
+  return (
+    <>
+      <div className="dates" role="group" aria-label="Date">
+        {days.map((d) => {
+          const noon = `${d.date}T12:00:00+05:30`
+          return (
+            <button key={d.date} type="button" aria-pressed={d === open} aria-label={ist(noon, { weekday: 'long', day: 'numeric', month: 'long' })}
+              onClick={() => { setDate(d.date); onPick('') }}>
+              {ist(noon, { weekday: 'short' })}<b>{ist(noon, { day: 'numeric' })}</b>{ist(noon, { month: 'short' })}
+            </button>
+          )
+        })}
+      </div>
+      <div className="times" role="group" aria-label="Time">
+        {open.slots.map((s) => (
+          <button key={s.start} type="button" disabled={!s.available} aria-pressed={s.start === slot} onClick={() => onPick(s.start)}>{time(s.start)}</button>
+        ))}
+      </div>
+      {slot && <p className="picked" role="status">{full(slot)}</p>}
+    </>
+  )
+}
 
 export default function Booking({ onClose }) {
   const dialog = useRef(null)
+  const title = useRef(null)
+  const [returned] = useState(() => new URLSearchParams(location.search).get('booking')) // just came back from Razorpay
+  const [token, setToken] = useState(returned || ticket.get())
+  const [status, setStatus] = useState(token ? 'checking' : 'details') // checking | details | leaving | unpaid | questions | sending | done
+  const [d, setD] = useState({ name: '', email: '', code: '+91', phone: '', website: '' })
+  const [lead, setLead] = useState(null) // what the server has saved about this visitor
+  const [payUrl, setPayUrl] = useState('')
   const [days, setDays] = useState(null) // null = loading, false = failed
-  const [status, setStatus] = useState('form') // form | sending | done | unfit
+  const [step, setStep] = useState(0)
+  const [a, setA] = useState({ slot_start: '', business_type: '', revenue: '', yearly_revenue: '', challenge: '' })
   const [error, setError] = useState('')
-  const [slot, setSlot] = useState('')
+
+  const { key, q, hint, options, ok, error: message } = STEPS[step]
+  const unfit = key === 'revenue' && a.revenue === MONTHLY[0]
+  const last = step === STEPS.length - 1
+  const done = Math.round((step / STEPS.length) * 100)
+  const answer = (name, value) => {
+    setA((old) => ({ ...old, [name]: value }))
+    setError('')
+    if (value === MONTHLY[0]) post('/api/book', { token, unfit: true, business_type: a.business_type, revenue: value }) // they have paid, so the admin must see them
+  }
+  const field = (name) => ({ name, value: a[name], onChange: (e) => answer(name, e.target.value), 'aria-labelledby': 'booking-question', 'aria-invalid': Boolean(error) })
+  const detail = (name) => ({ name, value: d[name], onChange: (e) => { setD({ ...d, [name]: e.target.value }); setError('') } })
 
   const loadSlots = async () => {
-    try {
-      const res = await fetch(`${API}/slots`, { signal: AbortSignal.timeout(15000) })
-      if (!res.ok) throw new Error(res.status)
-      setDays((await res.json()).days.filter((d) => d.slots.some((s) => s.available)))
-    } catch {
-      setDays(false)
-    }
+    setDays(null)
+    const res = await fetch('/api/slots', { signal: AbortSignal.timeout(12000) }).catch(() => null)
+    setDays(res?.ok ? (await res.json()).days.filter((day) => day.slots.some((s) => s.available)) : false)
   }
 
-  const reloadSlots = () => {
-    setDays(null)
-    setSlot('')
-    loadSlots()
+  // Asks the server, which asks Razorpay, if this visitor has paid.
+  const check = async (id, tries = 1) => {
+    setStatus('checking')
+    setError('')
+    const res = await post('/api/progress', { token: id })
+    if (res?.status === 404) { // finished before, or unknown: start fresh
+      ticket.set(null)
+      setToken(null)
+      return setStatus('details')
+    }
+    if (!res?.ok) {
+      setError(await reason(res))
+      return setStatus('unpaid')
+    }
+    const { paid, url, lead: saved } = await res.json()
+    if (paid) {
+      setLead(saved)
+      loadSlots()
+      return setStatus('questions')
+    }
+    if (tries > 1) {
+      await new Promise((r) => setTimeout(r, 2000))
+      return check(id, tries - 1)
+    }
+    setPayUrl(url)
+    const [, code, phone] = /^(\+91)?(.*)$/.exec(saved.whatsapp)
+    setD((old) => ({ ...old, name: saved.name, email: saved.email, code: code ?? '', phone }))
+    setStatus(returned && url ? 'unpaid' : 'details')
   }
 
   useEffect(() => {
     dialog.current.showModal()
-    loadSlots()
+    if (returned) {
+      ticket.set(returned)
+      history.replaceState(null, '', location.pathname)
+    }
+    if (token) check(token, returned ? 3 : 1)
+    // Pressing "back" on Razorpay's page can bring this page back exactly as it was left.
+    const back = (e) => e.persisted && ticket.get() && check(ticket.get())
+    window.addEventListener('pageshow', back)
+    return () => window.removeEventListener('pageshow', back)
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only once, when the card opens
   }, [])
+  // Keyboard and screen reader users land on the new question.
+  useEffect(() => {
+    const target = dialog.current.querySelector('.answer :is(textarea, select), .details input') ?? title.current
+    target?.focus()
+  }, [step, status])
 
-  const submit = async (e) => {
+  const leave = (url) => {
+    setStatus('leaving')
+    location.href = url
+  }
+  const start = async (e) => {
     e.preventDefault()
-    const f = Object.fromEntries(new FormData(e.currentTarget))
-    if (f.revenue === MONTHLY[0]) return setStatus('unfit')
-    const digits = f.phone.replace(/\D/g, '')
-    if (digits.length < 10) return setError('Please enter a valid WhatsApp number.')
-
+    const wrong = detailsError(d)
+    if (wrong) return setError(wrong)
     setError('')
-    setStatus('sending')
+    setStatus('leaving')
     const params = new URLSearchParams(location.search)
-    const lead = {
-      name: f.name.trim(),
-      slot_start: f.slot_start,
-      whatsapp: f.code + digits,
-      email: f.email.trim(),
-      business_type: f.business_type,
-      revenue: f.revenue,
-      yearly_revenue: f.yearly_revenue,
-      challenge: f.challenge.trim(),
-      website: f.website,
+    const res = await post('/api/start', {
+      token,
+      name: d.name.trim(),
+      email: d.email.trim(),
+      whatsapp: d.code.trim() + digits(d.phone),
+      website: d.website,
       utm: Object.fromEntries(UTM.filter((k) => params.get(k)).map((k) => [k, params.get(k)])),
       landing_url: location.href,
       referrer: document.referrer,
+    })
+    const data = res ? await res.clone().json().catch(() => ({})) : {}
+    if (data.token) {
+      ticket.set(data.token)
+      setToken(data.token)
     }
-    let res = await post(`${API}/leads`, lead)
-    if (!REFUSED.includes(res?.status)) {
-      const own = await post('/api/leads', { ...lead, synced: Boolean(res?.ok) })
-      if (res?.ok || own?.ok) return setStatus('done') // one of the two has it, so the booking is safe
+    if (!res?.ok) {
+      setError(await reason(res))
+      return setStatus('details')
+    }
+    if (data.url) return leave(data.url)
+    return check(data.token) // already paid
+  }
+
+  const send = async () => {
+    const answers = { ...a, challenge: a.challenge.trim() }
+    setStatus('sending')
+    let res = await post(`${OLD}/leads`, { ...lead, ...answers, website: '' })
+    if (res?.status !== 409) {
+      // It may also refuse a time that only our own calendar has. Then our own database decides.
+      const own = await post('/api/book', { ...answers, token, synced: Boolean(res?.ok) })
+      if (res?.ok || own?.ok) { // one of the two has it, so the booking is safe
+        ticket.set(null)
+        return setStatus('done')
+      }
       res = own
     }
-    if (!res) {
-      setError('Could not save. Please check your internet and try again.')
-    } else {
-      const { detail } = await res.json().catch(() => ({}))
-      setError(typeof detail === 'string' ? detail : 'Could not save. Please check your details and try again.')
-      if (res.status === 400 || res.status === 409) reloadSlots() // the slot was taken or has expired
+    const why = await reason(res)
+    if (res?.status === 409) { // somebody took this time, the other answers stay filled in
+      setA((old) => ({ ...old, slot_start: '' }))
+      loadSlots()
+      setStep(0)
     }
-    setStatus('form')
+    setStatus('questions')
+    setError(why)
+  }
+
+  const next = (e) => {
+    e.preventDefault()
+    if (unfit || status === 'sending') return
+    if (!ok(a[key])) return setError(message)
+    setError('')
+    if (last) return send()
+    setStep(step + 1)
   }
 
   return (
@@ -109,60 +238,80 @@ export default function Booking({ onClose }) {
         <p className="chip">45-min call</p>
         <h2 id="booking-title">Book My Clarity Call</h2>
 
-        {status === 'done' && (
-          <div role="status">
-            <p>Your call is booked for <b>{day(slot)}, {time(slot)} IST</b>.</p>
-            <p>We'll confirm the details on WhatsApp.</p>
-          </div>
+        {status === 'checking' && <p className="wait" role="status">{returned ? 'Confirming your payment…' : 'One moment…'}</p>}
+
+        {(status === 'details' || status === 'leaving') && (
+          <form className="details" onSubmit={start} noValidate>
+            <label>Full name<input {...detail('name')} maxLength={200} autoComplete="name" placeholder="Your full name" /></label>
+            <label>Email<input {...detail('email')} type="email" maxLength={200} autoComplete="email" placeholder="you@business.com" /></label>
+            <div className="phone">
+              <label>Code<input {...detail('code')} type="tel" maxLength={5} autoComplete="tel-country-code" /></label>
+              <label>WhatsApp number<input {...detail('phone')} type="tel" maxLength={20} autoComplete="tel-national" placeholder="98765 43210" /></label>
+            </div>
+            {/* honeypot: people never see this, bots fill it */}
+            <input {...detail('website')} className="trap" tabIndex={-1} autoComplete="off" aria-hidden="true" />
+            {error && <p className="error" role="alert">{error}</p>}
+            <div className="move"><button className="cta" disabled={status === 'leaving'}>{status === 'leaving' ? 'Opening payment…' : 'Continue to Payment →'}</button></div>
+            <p className="fine">Pay ₹99 on Razorpay, then pick your date and time.</p>
+          </form>
         )}
-        {status === 'unfit' && (
-          <div role="status">
-            <p>Thank you for your time.</p>
-            <p>Right now we are working with individuals who have a monthly income of at least ₹3 lakh.</p>
-            <button type="button" className="link" onClick={() => setStatus('form')}>Go back</button>
+
+        {status === 'unpaid' && (
+          <div className="wait">
+            <h3 ref={title} tabIndex={-1}>{error ? 'We could not check your payment.' : 'We have not received your payment yet.'}</h3>
+            <p>If you just paid, wait a few seconds and check again. You will not be charged twice.</p>
+            {error && <p className="error" role="alert">{error}</p>}
+            <div className="move">
+              <button type="button" className={payUrl ? 'back' : 'cta'} onClick={() => check(token)}>Check again</button>
+              {payUrl && <button type="button" className="cta" onClick={() => leave(payUrl)}>Pay ₹99 →</button>}
+            </div>
           </div>
         )}
 
-        <form onSubmit={submit} hidden={status === 'done' || status === 'unfit'}>
-          {days === false ? (
-            <p role="alert">Times didn't load. Please check your internet. <button type="button" className="link" onClick={reloadSlots}>Try again</button></p>
-          ) : (
-            <label>
-              Date and time (IST)
-              <select name="slot_start" required value={slot} onChange={(e) => setSlot(e.target.value)}>
-                <option value="" disabled>
-                  {!days ? 'Loading available times…' : days.length ? 'Pick a time' : 'No times open right now'}
-                </option>
-                {days?.map((d) => (
-                  <optgroup key={d.date} label={day(`${d.date}T12:00:00+05:30`)}>
-                    {d.slots.filter((s) => s.available).map((s) => (
-                      <option key={s.start} value={s.start}>{day(s.start)}, {time(s.start)}</option>
-                    ))}
-                  </optgroup>
-                ))}
-              </select>
-            </label>
-          )}
-          <label>Full name<input name="name" required minLength={2} autoComplete="name" /></label>
-          <div className="phone">
-            <label>Code<input name="code" required defaultValue="+91" pattern="\+[0-9]{1,4}" autoComplete="tel-country-code" /></label>
-            <label>WhatsApp number<input name="phone" type="tel" required autoComplete="tel-national" /></label>
+        {status === 'done' && (
+          <div className="booked" role="status">
+            <p>Your Clarity Call with Jyoti is confirmed for</p>
+            <h3 ref={title} tabIndex={-1}>{full(a.slot_start)}</h3>
+            <p>We'll confirm the details on WhatsApp.</p>
           </div>
-          <label>Email<input name="email" type="email" required autoComplete="email" /></label>
-          <Select label="Which best describes you?" name="business_type" options={ROLES} />
-          <div className="pair">
-            <Select label="Current monthly income" name="revenue" options={MONTHLY} />
-            <Select label="Yearly revenue" name="yearly_revenue" options={YEARLY} />
-          </div>
-          <label>Biggest money challenge right now?<textarea name="challenge" required minLength={3} rows={2} /></label>
-          {/* honeypot: people never see this, bots fill it */}
-          <input name="website" className="trap" tabIndex={-1} autoComplete="off" aria-hidden="true" />
-          {error && <p className="error" role="alert">{error}</p>}
-          <button className="cta" disabled={status === 'sending' || !days}>
-            {status === 'sending' ? 'Confirming…' : 'Confirm My Call'}
-          </button>
-          <p className="fine">Private. We never share your details.</p>
-        </form>
+        )}
+
+        {(status === 'questions' || status === 'sending') && (
+          <form onSubmit={next} noValidate>
+            <div className="progress"><span>Question {step + 1} of {STEPS.length}</span><span>{done}%</span><i style={{ '--done': `${Math.max(done, 4)}%` }} /></div>
+            <div className="question">
+              <h3 id="booking-question" ref={title} tabIndex={-1}>{q}</h3>
+              {hint && <p>{hint}</p>}
+            </div>
+            <div className="answer" key={key}>
+              {key === 'slot_start' && <Calendar days={days} slot={a.slot_start} onPick={(v) => answer('slot_start', v)} onRetry={loadSlots} />}
+              {key === 'business_type' && (
+                <div className="choices" role="group" aria-labelledby="booking-question">
+                  {ROLES.map((r) => <button key={r} type="button" aria-pressed={a.business_type === r} onClick={() => answer('business_type', r)}>{r}</button>)}
+                </div>
+              )}
+              {options && (
+                <select {...field(key)}>
+                  <option value="" disabled>Select a range</option>
+                  {options.map((o) => <option key={o}>{o}</option>)}
+                </select>
+              )}
+              {key === 'challenge' && <textarea {...field(key)} rows={4} maxLength={2000} placeholder="e.g. Clients delay payments and I keep discounting…" />}
+              {unfit && (
+                <div className="unfit" role="status">
+                  <h4>Thank you for your time.</h4>
+                  <p>Right now we are working with individuals who have a monthly income of at least ₹3 lakh.</p>
+                </div>
+              )}
+              {error && <p className="error" role="alert">{error}</p>}
+            </div>
+            <div className="move">
+              {step > 0 && <button type="button" className="back" disabled={status === 'sending'} onClick={() => { setError(''); setStep(step - 1) }}>← Back</button>}
+              {!unfit && <button className="cta" disabled={status === 'sending'}>{status === 'sending' ? 'Booking…' : last ? 'Book My Call' : 'Next →'}</button>}
+            </div>
+            <p className="fine">Private. We never share your details.</p>
+          </form>
+        )}
       </div>
     </dialog>
   )
