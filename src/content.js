@@ -52,7 +52,7 @@ export const coach = [
     text: ["I don't do hype. I do discipline.", 'Today I combine Air Force discipline with deep subconscious and energy work to help founders break the patterns keeping their income stuck.'],
   },
   {
-    image: 'images/jyoti-studio.jpg',
+    image: 'images/jyoti-desk.jpg',
     title: 'Indian Air Force Veteran',
     text: ['In the Air Force, I mentored juniors and jawans and learned that people change through routine, accountability and identity, not motivation.', 'Air Force ne mujhe discipline sikhaya. Ab main founders ko sikhati hoon ki growth tikti kaise hai.'],
   },

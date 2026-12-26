@@ -151,7 +151,7 @@ main > section { padding-block: 64px; }
 .feature h3 { font-size: 21px; }
 .feature > p { font-size: 15px; }
 .feature > h3 + p { margin-top: 6px; }
-.art { zoom: 0.74; height: 270px; margin-bottom: 26px; display: grid; place-items: center; overflow: hidden; border-radius: 24px; background: radial-gradient(90% 90% at 50% 0, rgb(47 214 155 / 0.26), transparent), var(--deep); }
+.art { zoom: 0.74; height: 270px; margin-bottom: 26px; display: grid; grid-template: 100% / 100%; place-items: center; overflow: hidden; border-radius: 24px; background: radial-gradient(90% 90% at 50% 0, rgb(47 214 155 / 0.26), transparent), var(--deep); }
 .widget { width: min(280px, 84%); padding: 20px; border-radius: 22px; border: 1px solid rgb(255 255 255 / 0.16); background: rgb(255 255 255 / 0.1); box-shadow: 0 24px 50px -20px #000; }
 .widget p { display: flex; justify-content: space-between; margin-bottom: 18px; font-size: 14px; font-weight: 600; color: var(--ivory); }
 .widget b { padding: 1px 9px; border-radius: 9px; background: var(--jade); color: var(--ink); font-size: 12px; }
@@ -171,7 +171,7 @@ main > section { padding-block: 64px; }
 .bars i:nth-child(n + 9) { background: linear-gradient(#ffe9b5, #dc9d35); }
 .weeks p { display: grid; grid-template-columns: repeat(3, 1fr); margin-top: 12px; text-align: center; font-size: 13px; font-weight: 600; color: var(--ivory); }
 .call { position: relative; width: 100%; height: 100%; }
-.call img { width: 100%; height: 100%; object-fit: cover; object-position: 50% 16%; }
+.call img { width: 100%; height: 100%; object-fit: cover; object-position: 50% 10%; transform-origin: 50% 30%; }
 .call::after { content: ''; position: absolute; inset: 40% 0 0; background: linear-gradient(transparent, rgb(4 17 13 / 0.75)); }
 .live-tag { position: absolute; z-index: 1; left: 16px; top: 16px; padding: 6px 13px; border-radius: 99px; background: rgb(4 17 13 / 0.65); color: #fff; font-size: 13px; font-weight: 600; }
 .call b { position: absolute; z-index: 1; right: 20px; bottom: 8px; font: 800 72px/1 var(--display); letter-spacing: -0.06em; color: var(--champagne); }

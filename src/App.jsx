@@ -125,7 +125,7 @@ const ART = {
     </div>
   ),
   sessions: (
-    <div className="call"><img src="images/jyoti-studio.jpg" alt="" loading="lazy" /><span className="live-tag">1:1 with Jyoti</span><b>×3</b></div>
+    <div className="call"><img src="images/jyoti-call.jpg" alt="" loading="lazy" /><span className="live-tag">1:1 with Jyoti</span><b>×3</b></div>
   ),
   ninety: (
     <div className="ninety">
