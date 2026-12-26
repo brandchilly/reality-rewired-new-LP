@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import Booking from './Booking'
 import { useMotion } from './motion'
 import { ICONS } from './icons'
-import { BRAND, COACH, CTA, EMAIL, SITE, coach, credentials, deliverables, faqs, fit, phases, problems, reasons, start, steps, stories } from './content'
+import { BRAND, COACH, CTA, EMAIL, SITE, coach, credentials, deliverables, discover, faqs, fit, phases, problems, reasons, start, steps, stories } from './content'
 
 const Icon = ({ name }) => (
   <svg className={`icon i-${name}`} viewBox="0 0 256 256" aria-hidden="true">
@@ -25,7 +25,7 @@ const Heading = ({ eyebrow, children }) => (
   </header>
 )
 
-// The silent clips in the moving row are the only looping videos, and they never compete for sound.
+// The silent clips in the moving rows are the only looping videos, and they never compete for sound.
 const pauseOthers = (e) => document.querySelectorAll('video:not([loop])').forEach((v) => v !== e.target && v.pause())
 
 const play = (v) => v.play().catch(() => {}) // refused or interrupted: the play button simply stays
@@ -104,45 +104,55 @@ const Story = ({ id }) => {
   )
 }
 
-// All client videos in a moving row: short silent clips, and a click plays the full story with sound.
-// The set is there twice so the loop has no gap.
+// All client videos in two moving rows of short silent clips. A click opens the full story with sound.
+// Each row holds its set twice so the loop has no gap.
 function Reel() {
-  const row = useRef(null)
-  const [open, setOpen] = useState(-1)
+  const reel = useRef(null)
+  const player = useRef(null)
+  const [open, setOpen] = useState(null)
   useEffect(() => {
-    const videos = row.current.querySelectorAll('video')
-    if (open >= 0) {
-      pauseOthers({ target: videos[open] })
-      play(videos[open])
+    if (open) {
+      player.current.showModal()
+      play(player.current.querySelector('video'))
+      return
     }
-    const still = matchMedia('(prefers-reduced-motion: reduce)').matches
-    const io = new IntersectionObserver((entries) => entries.forEach(({ target: v, isIntersecting }) => {
-      if (!isIntersecting) v.pause()
-      else if (!still || !v.loop) play(v)
-    }))
-    videos.forEach((v) => io.observe(v))
-    return () => io.disconnect()
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return
+    const clips = reel.current.querySelectorAll('video')
+    const io = new IntersectionObserver((entries) => entries.forEach(({ target: v, isIntersecting }) => (isIntersecting ? play(v) : v.pause())))
+    clips.forEach((v) => io.observe(v))
+    return () => {
+      io.disconnect()
+      clips.forEach((v) => v.pause())
+    }
   }, [open])
 
   const ids = Object.keys(stories)
+  const half = Math.ceil(ids.length / 2)
   return (
-    <div className={open < 0 ? 'reel' : 'reel held'} ref={row}>
-      <div>
-        {[...ids, ...ids].map((id, i) => {
-          const [name, role] = stories[id]
-          const on = open === i
-          const copy = i >= ids.length
-          return (
-            <button type="button" key={i} onClick={() => setOpen(on ? -1 : i)} aria-hidden={copy} tabIndex={copy ? -1 : 0}
-              aria-label={on ? `Stop ${name}'s story` : `Play ${name}'s story with sound`}>
-              <video src={`video/${id}${on ? '' : '-clip'}.mp4`} poster={`images/${id}.jpg`} preload="none" muted={!on} loop={!on} playsInline
-                onPause={() => on && setOpen(-1)} />
-              <Icon name={on ? 'sound' : 'muted'} />
-              <span className="who">{name}{role && <small>{role}</small>}</span>
-            </button>
-          )
-        })}
-      </div>
+    <div className={open ? 'reel held' : 'reel'} ref={reel}>
+      {[ids.slice(0, half), ids.slice(half)].map((row, r) => (
+        <div key={r}>
+          {[...row, ...row].map((id, i) => {
+            const [name, role] = stories[id]
+            const copy = i >= row.length
+            return (
+              <button type="button" key={i} onClick={() => setOpen(id)} aria-hidden={copy} tabIndex={copy ? -1 : 0} aria-label={`Play ${name}'s story with sound`}>
+                <video src={`video/${id}-clip.mp4`} poster={`images/${id}-clip.jpg`} preload="none" muted loop playsInline />
+                <Icon name="play" />
+                <span>{name}{role && <small>{role}</small>}</span>
+              </button>
+            )
+          })}
+        </div>
+      ))}
+      {open && (
+        <dialog ref={player} className="player" aria-label={`${stories[open][0]}'s story`} onClose={() => setOpen(null)}
+          onClick={(e) => e.target === player.current && player.current.close()}>
+          <video src={`video/${open}.mp4`} controls playsInline onPlay={pauseOthers} />
+          <p>{stories[open][0]}</p>
+          <button type="button" className="close" aria-label="Close" onClick={() => player.current.close()}>×</button>
+        </dialog>
+      )}
     </div>
   )
 }
@@ -181,7 +191,7 @@ const ART = {
   community: (
     <div className="orbit">
       <i /><i />
-      {Object.keys(stories).map((id, i) => <img key={id} src={`images/${id}.jpg`} alt="" loading="lazy" style={n(i)} />)}
+      {Object.keys(stories).slice(0, 5).map((id, i) => <img key={id} src={`images/${id}-clip.jpg`} alt="" loading="lazy" style={n(i)} />)}
       <Tile name="users" />
     </div>
   ),
@@ -199,23 +209,22 @@ export default function App() {
     <>
       <div className="topbar">
         <Logo />
-        <button type="button" onClick={() => setBooking(true)}>Book Your Clarity</button>
+        <button type="button" onClick={() => setBooking(true)}>Book Your Clarity Call</button>
       </div>
 
       <main>
         <section className="hero">
           <div className="aurora" aria-hidden="true"><i /><i /><i /></div>
           <div className="wrap">
-            <p className="chip">For business owners, entrepreneurs & founders only</p>
             <h1>We help Business Owners, Entrepreneurs & Founders <span className="gold">2X their income</span></h1>
-            <p className="lead">
-              by breaking subconscious money blocks through the Reality Rewired Framework.{' '}
-              <b>Watch this first: why strategy alone never breaks a money ceiling.</b>
-            </p>
+            <p className="by">By Breaking the Subconscious & Energetic Patterns</p>
             <div className="vsl" id="video"><Video src="video/vsl.mp4" poster="images/vsl-poster.jpg" label="Jyoti's video" auto /></div>
+            <div className="find">
+              <h2>What You’ll Discover on Your Clarity Call</h2>
+              <ul>{discover.map(([icon, text]) => <li key={icon}><Icon name={icon} />{text}</li>)}</ul>
+            </div>
             {cta()}
             <p className="refund">100% Refundable If We Don’t Solve Your Problem</p>
-            <p className="fine">45-min private call · Limited slots each week · No obligation<br />“2X” is the program's goal, not a guarantee of earnings.</p>
             <div className="start">
               <h2>How to get started</h2>
               <ul>{start.map((text) => <li key={text}>{text}</li>)}</ul>
@@ -292,10 +301,13 @@ export default function App() {
         </section>
 
         <section className="stack">
-          <div className="wrap"><Heading>Meet Coach <span className="gold">Jyoti Rani</span></Heading></div>
+          <div className="wrap"><Heading>Meet our <span className="gold">Wealth Manifestation Coach</span></Heading></div>
           <article className="reveal">
             <div className="wrap">
-              <div className="photo"><img src="images/jyoti-rani.jpg" alt={COACH} loading="lazy" /></div>
+              <figure>
+                <div className="photo"><img src="images/jyoti-rani.jpg" alt="" loading="lazy" /></div>
+                <figcaption>{COACH}</figcaption>
+              </figure>
               <div>
                 <h3>{coach.title}</h3>
                 {coach.text.map((t) => <p key={t}>{t}</p>)}
@@ -352,7 +364,7 @@ export default function App() {
         <section className="wrap">
           <div className="finale reveal">
             <div className="aurora" aria-hidden="true"><i /><i /><i /></div>
-            <h2>Same patterns, same numbers. <span className="gold">Or you can rewire them.</span></h2>
+            <h2>Same numbers, same patterns. <span className="gold">Or you can rewire them.</span></h2>
             <p>Spend the next 90 days fixing what's underneath, so your growth finally stays.</p>
             <p className="chip">Ek decision. 90 din. Nayi identity.</p>
             {cta()}
@@ -363,11 +375,6 @@ export default function App() {
       <footer>
         <div className="wrap">
           <div className="foot-top"><Logo /><a href={`mailto:${EMAIL}`}>{EMAIL}</a></div>
-          <p className="fine">
-            Disclaimer: Reality Rewired™ is a coaching program, not financial, medical or psychological advice. “2X” is the program's goal,
-            not a guarantee of earnings. This site is not affiliated with or endorsed by Meta.<br />
-            Educational content. Not financial advice. Individual results vary.
-          </p>
           <div className="foot-end">
             <span>© 2026 Reality Rewired™ by {COACH}</span>
             <nav aria-label="Legal">

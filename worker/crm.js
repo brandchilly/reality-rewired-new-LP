@@ -5,7 +5,7 @@ const STATUSES = ['New', 'Contacted', 'Call done', 'Won', 'Not a fit', 'No show'
 const SESSION = 12 * 60 * 60 // seconds
 const COOKIE = '__Host-crm'
 const OLD_SLOTS = 'https://learn.coachjyotirani.com/api/slots' // the other website books the same coach
-const RAZORPAY = 'https://api.razorpay.com/v1/payment_links'
+const RAZORPAY = 'https://api.razorpay.com/v1'
 const PRICE = 9900 // paise, so 99 rupees. The page says it too: CTA in src/content.js and src/Booking.jsx
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/ // start of a call, India time
 const LIMIT = 2000 // shortcut: /admin loads the newest 2000 bookings at once, add pages when there are more
@@ -106,7 +106,8 @@ async function calendar(db) {
   })).filter((d) => d.slots.length)
 }
 
-const payments = (env) => (!env.RAZORPAY_KEY_ID || !env.RAZORPAY_KEY_SECRET ? 'off' : env.RAZORPAY_KEY_ID.trim().startsWith('rzp_test_') ? 'test' : 'live')
+// To pause the payment step, add "vars": { "PAYMENTS": "off" } to wrangler.jsonc.
+const payments = (env) => (env.PAYMENTS === 'off' || !env.RAZORPAY_KEY_ID || !env.RAZORPAY_KEY_SECRET ? 'off' : env.RAZORPAY_KEY_ID.trim().startsWith('rzp_test_') ? 'test' : 'live')
 
 async function razorpay(env, path, body) {
   const res = await fetch(RAZORPAY + path, {
@@ -126,24 +127,24 @@ const findBooking = (db, token) => db.prepare('SELECT * FROM payments p JOIN lea
 async function payStatus(env, db, booking) {
   if (booking.paid) return 'paid'
   if (!booking.link_id || payments(env) === 'off') return 'none'
-  const link = await razorpay(env, `/${booking.link_id}`)
+  const link = await razorpay(env, `/payment_links/${booking.link_id}`)
   if (link.status === 'paid') {
+    const id = link.payments?.[0]?.payment_id
+    // The number and email they typed at Razorpay, so the admin can reach somebody who paid and left before the details card.
+    const payer = id ? await razorpay(env, `/payments/${id}`).catch(() => ({})) : {}
+    const email = text(payer.email, 200)
     await db.batch([
-      db.prepare('UPDATE leads SET paid = 1 WHERE id = ?').bind(booking.lead_id),
-      db.prepare('UPDATE payments SET payment_id = ? WHERE token = ?').bind(link.payments?.[0]?.payment_id ?? link.id, booking.token),
+      db.prepare("UPDATE leads SET paid = 1, email = iif(email = '', ?, email), whatsapp = iif(whatsapp = '', ?, whatsapp) WHERE id = ?")
+        .bind(email.endsWith('@razorpay.com') ? '' : email, text(payer.contact, 20), booking.lead_id), // void@razorpay.com means no email
+      db.prepare('UPDATE payments SET payment_id = ? WHERE token = ?').bind(id ?? link.id, booking.token),
     ])
   }
   return link.status
 }
 
-// The first card: name, email and number. Saved before paying, so people who stop there can still be called.
+// Any booking button: gives the visitor a ticket and their own Razorpay page. Who they are is asked after paying.
 async function start(request, body, env, db) {
-  if (body.website) return json({ ok: true }) // honeypot, only bots fill it
-  const name = text(body.name, 200)
-  const email = text(body.email, 200)
-  const whatsapp = text(body.whatsapp, 20)
-  if (!name || !/^\+?\d{10,}$/.test(whatsapp) || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return fail(400, 'Please check your name, email and WhatsApp number.')
-  if ((await tooMany(request, db, 'lead', 30, 60)).blocked) return fail(429, 'Too many tries. Please try again later.')
+  if ((await tooMany(request, db, 'start', 100, 60)).blocked) return fail(429, 'Too many tries. Please try again later.') // many phones can share one IP
 
   let booking = await findBooking(db, body.token)
   if (booking?.slot_start) booking = null // that one is finished, this is a new one
@@ -155,12 +156,11 @@ async function start(request, body, env, db) {
       throw e
     })
     if (status === 'paid') return json({ token, url: null }) // never charge twice
-    await db.prepare('UPDATE leads SET name = ?, email = ?, whatsapp = ? WHERE id = ?').bind(name, email, whatsapp, booking.lead_id).run()
   } else {
     if (!(await calendar(db)).some((d) => d.slots.some((s) => s.available))) return fail(409, 'No times are open right now. Please check back soon.')
     const utm = JSON.stringify(body.utm ?? {})
     const lead = {
-      created_at: new Date().toISOString(), slot_start: '', name, whatsapp, email, business_type: '', revenue: '', yearly_revenue: '', challenge: '',
+      created_at: new Date().toISOString(), slot_start: '', name: '', whatsapp: '', email: '', business_type: '', revenue: '', yearly_revenue: '', challenge: '',
       utm: utm.length > 2000 ? '{}' : utm, landing_url: text(body.landing_url, 1000), referrer: text(body.referrer, 1000), synced: 0,
     }
     const columns = Object.keys(lead)
@@ -172,8 +172,8 @@ async function start(request, body, env, db) {
   if (status === 'created') return json({ token, url: booking.url })
 
   try {
-    const link = await razorpay(env, '', {
-      amount: PRICE, currency: 'INR', description: '45-min Clarity Call with Jyoti Rani', customer: { name, email, contact: whatsapp },
+    const link = await razorpay(env, '/payment_links', {
+      amount: PRICE, currency: 'INR', description: '45-min Clarity Call with Jyoti Rani',
       notify: { sms: false, email: false }, notes: { booking: String(booking.lead_id) },
       callback_url: `${new URL(request.url).origin}/?booking=${token}`, callback_method: 'get',
     })
@@ -181,25 +181,42 @@ async function start(request, body, env, db) {
     return json({ token, url: link.short_url })
   } catch (e) {
     console.error(e)
-    return json({ token, detail: 'The payment page did not open. Please check your number and email, then try again.' }, 502)
+    return json({ token, detail: 'The payment page did not open. Please try again in a moment.' }, 502)
   }
 }
+
+const GONE = 'This booking is already finished, or the link is not valid.'
+const paidFor = async (env, db, booking) => payments(env) === 'off' || (await payStatus(env, db, booking)) === 'paid'
 
 // Where a visitor stands, for example when they come back from Razorpay.
 async function progress(body, env, db) {
   const booking = await findBooking(db, body.token)
-  if (!booking || booking.slot_start) return fail(404, 'Please start again.')
-  const { name, email, whatsapp, utm, landing_url, referrer, url } = booking
-  const paid = payments(env) === 'off' || (await payStatus(env, db, booking)) === 'paid'
-  return json({ paid, url, lead: { name, email, whatsapp, utm: JSON.parse(utm), landing_url, referrer } })
+  if (!booking || booking.slot_start) return fail(404, GONE)
+  const paid = await paidFor(env, db, booking)
+  const { name, email, whatsapp, utm, landing_url, referrer } = await findBooking(db, body.token) // paying may have added the email and number
+  return json({ paid, lead: { name, email, whatsapp, utm: JSON.parse(utm), landing_url, referrer } })
+}
+
+// The first card after paying. Saved before the questions, so people who stop there can still be called.
+async function details(body, env, db) {
+  const name = text(body.name, 200)
+  const email = text(body.email, 200)
+  const whatsapp = text(body.whatsapp, 20)
+  if (!name || !/^\+?\d{10,}$/.test(whatsapp) || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return fail(400, 'Please check your name, email and WhatsApp number.')
+  const booking = await findBooking(db, body.token)
+  if (!booking || booking.slot_start) return fail(404, GONE)
+  if (!(await paidFor(env, db, booking))) return fail(402, 'We have not received your payment yet.')
+  await db.prepare('UPDATE leads SET name = ?, email = ?, whatsapp = ? WHERE id = ?').bind(name, email, whatsapp, booking.lead_id).run()
+  return json({ ok: true })
 }
 
 // The questions, after paying. Long text is cut, not refused: by now the other CRM may have accepted this booking already.
 async function book(body, env, db) {
   const booking = await findBooking(db, body.token)
-  if (!booking) return fail(404, 'Please start again.')
+  if (!booking) return fail(404, GONE)
   if (booking.slot_start) return fail(400, 'Your call is already booked.')
-  if (payments(env) !== 'off' && (await payStatus(env, db, booking)) !== 'paid') return fail(402, 'We have not received your payment yet.')
+  if (!(await paidFor(env, db, booking))) return fail(402, 'We have not received your payment yet.')
+  if (!booking.name) return fail(400, 'Please fill in your name, email and number first.')
 
   if (body.unfit === true) { // below the lowest income, but they have paid, so the admin must see them
     await db.prepare("UPDATE leads SET business_type = ?, revenue = ?, status = 'Not a fit' WHERE id = ? AND slot_start = ''")
@@ -223,12 +240,14 @@ async function book(body, env, db) {
 }
 
 // Some people pay and close the page before Razorpay sends them back, so the admin list asks Razorpay again.
-// shortcut: checks the 30 newest unpaid bookings of the last 7 days, use a Razorpay webhook when there are more
+// shortcut: looks at the 100 newest payments of the last 7 days and adds 15 at a time, use a Razorpay webhook when there are more
 async function findPaid(env, db) {
   if (payments(env) === 'off') return
-  const since = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString()
+  const { items } = await razorpay(env, `/payments?count=100&from=${Math.floor(Date.now() / 1000) - 7 * 24 * 60 * 60}`)
+  // Razorpay describes such a payment as "#" and the link's id without "plink_". payStatus then asks for the link itself.
+  const links = JSON.stringify(items.map((p) => `plink_${p.description?.slice(1)}`))
   const { results } = await db.prepare(`SELECT * FROM payments p JOIN leads l ON l.id = p.lead_id
-    WHERE l.paid = 0 AND p.link_id <> '' AND p.payment_id = '' AND l.created_at > ? ORDER BY l.id DESC LIMIT 30`).bind(since).all()
+    WHERE l.paid = 0 AND p.payment_id = '' AND p.link_id IN (SELECT value FROM json_each(?)) ORDER BY l.id DESC LIMIT 15`).bind(links).all()
   await Promise.all(results.map((booking) => payStatus(env, db, booking).catch(console.error)))
 }
 
@@ -257,9 +276,10 @@ async function route(request, env) {
     await db.batch(TABLES.map((sql) => db.prepare(sql)))
     ready = true
   }
-  if (where === 'GET /api/slots') return json({ days: await calendar(db) })
+  if (where === 'GET /api/slots') return json({ days: await calendar(db), payments: payments(env) }) // off, test or live
   if (where === 'POST /api/start') return start(request, body, env, db)
   if (where === 'POST /api/progress') return progress(body, env, db)
+  if (where === 'POST /api/details') return details(body, env, db)
   if (where === 'POST /api/book') return book(body, env, db)
   if (!pathname.startsWith('/api/admin/')) return fail(404, 'Not found.')
 
@@ -270,8 +290,10 @@ async function route(request, env) {
   if (!(await loggedIn(request, key))) return fail(401, 'Please log in.')
 
   if (where === 'GET /api/admin/leads') {
-    await findPaid(env, db)
-    const { results } = await db.prepare('SELECT l.*, p.payment_id FROM leads l LEFT JOIN payments p ON p.lead_id = l.id ORDER BY l.id DESC LIMIT ?').bind(LIMIT).all()
+    await findPaid(env, db).catch(console.error) // Razorpay being down must not hide the bookings
+    // Pressing a button and not paying leaves an empty row. Those are not shown.
+    const { results } = await db.prepare(`SELECT l.*, p.payment_id FROM leads l LEFT JOIN payments p ON p.lead_id = l.id
+      WHERE l.name <> '' OR l.paid = 1 ORDER BY l.id DESC LIMIT ?`).bind(LIMIT).all()
     return json({ leads: results, statuses: STATUSES, full: results.length === LIMIT, payments: payments(env) })
   }
   if (where === 'GET /api/admin/availability') {

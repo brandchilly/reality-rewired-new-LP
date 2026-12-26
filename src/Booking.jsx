@@ -3,7 +3,7 @@ import { SITE } from './content'
 
 // Every booking is copied to the Leads CRM of learn.coachjyotirani.com, so both websites never sell the same time.
 // Our own database and the calendar's open times are in worker/crm.js, shown at /admin.
-// Order: details card, ₹99 on Razorpay's page, back here with ?booking=<ticket>, then the questions one by one.
+// Order: ₹99 on Razorpay's page, back here with ?booking=<ticket>, details card, then the questions one by one.
 const OLD = import.meta.env.VITE_API_URL || `${SITE}/api`
 
 const ROLES = ['Business Owner', 'Founder', 'Entrepreneur', 'Others']
@@ -13,7 +13,7 @@ const UTM = ['utm_source', 'utm_medium', 'utm_campaign', 'utm_term', 'utm_conten
 
 const digits = (v) => v.replace(/\D/g, '')
 
-// Same questions and messages as the form on learn.coachjyotirani.com. Name, email and number come first, on the details card.
+// Same questions and messages as the form on learn.coachjyotirani.com. Name, email and number come before these, on the details card.
 const STEPS = [
   { key: 'slot_start', q: 'Pick a date and time for your call', hint: '45-min private call · Times in IST (India time)', ok: (v) => v, error: 'Please pick a time that suits you.' },
   { key: 'business_type', q: 'Which best describes you?', hint: 'Choose one.', ok: (v) => v, error: 'Please choose one.' },
@@ -88,11 +88,11 @@ export default function Booking({ onClose }) {
   const title = useRef(null)
   const [returned] = useState(() => new URLSearchParams(location.search).get('booking')) // just came back from Razorpay
   const [token, setToken] = useState(returned || ticket.get())
-  const [status, setStatus] = useState(token ? 'checking' : 'details') // checking | details | leaving | unpaid | questions | sending | done
-  const [d, setD] = useState({ name: '', email: '', code: '+91', phone: '', website: '' })
+  const [status, setStatus] = useState(returned ? 'checking' : 'leaving') // leaving | checking | unpaid | stuck | details | saving | questions | sending | done
+  const [d, setD] = useState({ name: '', email: '', code: '+91', phone: '' })
   const [lead, setLead] = useState(null) // what the server has saved about this visitor
-  const [payUrl, setPayUrl] = useState('')
   const [days, setDays] = useState(null) // null = loading, false = failed
+  const [pays, setPays] = useState(false) // is the payment step on?
   const [step, setStep] = useState(0)
   const [a, setA] = useState({ slot_start: '', business_type: '', revenue: '', yearly_revenue: '', challenge: '' })
   const [error, setError] = useState('')
@@ -112,7 +112,10 @@ export default function Booking({ onClose }) {
   const loadSlots = async () => {
     setDays(null)
     const res = await fetch('/api/slots', { signal: AbortSignal.timeout(12000) }).catch(() => null)
-    setDays(res?.ok ? (await res.json()).days.filter((day) => day.slots.some((s) => s.available)) : false)
+    if (!res?.ok) return setDays(false)
+    const { days: all, payments } = await res.json()
+    setDays(all.filter((day) => day.slots.some((s) => s.available)))
+    setPays(payments !== 'off')
   }
 
   // Asks the server, which asks Razorpay, if this visitor has paid.
@@ -120,40 +123,70 @@ export default function Booking({ onClose }) {
     setStatus('checking')
     setError('')
     const res = await post('/api/progress', { token: id })
-    if (res?.status === 404) { // finished before, or unknown: start fresh
+    if (res?.status === 404) { // finished before, or unknown
       ticket.set(null)
       setToken(null)
-      return setStatus('details')
+      setError(await reason(res))
+      return setStatus('stuck')
     }
     if (!res?.ok) {
       setError(await reason(res))
       return setStatus('unpaid')
     }
-    const { paid, url, lead: saved } = await res.json()
+    const { paid, lead: saved } = await res.json()
     if (paid) {
       setLead(saved)
-      loadSlots()
-      return setStatus('questions')
+      const [, phone = ''] = /^(?:\+?91)?(\d{10})$/.exec(saved.whatsapp) ?? [] // Razorpay asked for these already
+      setD((old) => ({ ...old, email: saved.email, phone }))
+      return setStatus(saved.name ? 'questions' : 'details')
     }
     if (tries > 1) {
       await new Promise((r) => setTimeout(r, 2000))
       return check(id, tries - 1)
     }
-    setPayUrl(url)
-    const [, code, phone] = /^(\+91)?(.*)$/.exec(saved.whatsapp)
-    setD((old) => ({ ...old, name: saved.name, email: saved.email, code: code ?? '', phone }))
-    setStatus(returned && url ? 'unpaid' : 'details')
+    setStatus('unpaid')
+  }
+
+  // Straight to Razorpay. Somebody who has paid already goes on where they stopped.
+  const pay = async () => {
+    setStatus('leaving')
+    setError('')
+    const params = new URLSearchParams(location.search)
+    const res = await post('/api/start', {
+      token,
+      utm: Object.fromEntries(UTM.filter((k) => params.get(k)).map((k) => [k, params.get(k)])),
+      landing_url: location.href,
+      referrer: document.referrer,
+    })
+    const data = res ? await res.clone().json().catch(() => ({})) : {}
+    if (data.token) {
+      ticket.set(data.token)
+      setToken(data.token)
+    }
+    if (!dialog.current?.open) return // closed the card in the meantime, so do not take them away
+    if (!res?.ok) {
+      setError(await reason(res))
+      return setStatus('stuck')
+    }
+    if (data.url) location.href = data.url
+    else check(data.token) // paid already
   }
 
   useEffect(() => {
     dialog.current.showModal()
+    loadSlots()
     if (returned) {
       ticket.set(returned)
       history.replaceState(null, '', location.pathname)
     }
-    if (token) check(token, returned ? 3 : 1)
+    if (returned) check(returned, 3)
+    else pay()
     // Pressing "back" on Razorpay's page can bring this page back exactly as it was left.
-    const back = (e) => e.persisted && ticket.get() && check(ticket.get())
+    const back = (e) => {
+      if (!e.persisted) return
+      if (ticket.get()) check(ticket.get())
+      else setStatus('unpaid')
+    }
     window.addEventListener('pageshow', back)
     return () => window.removeEventListener('pageshow', back)
     // eslint-disable-next-line react-hooks/exhaustive-deps -- only once, when the card opens
@@ -164,38 +197,20 @@ export default function Booking({ onClose }) {
     target?.focus()
   }, [step, status])
 
-  const leave = (url) => {
-    setStatus('leaving')
-    location.href = url
-  }
-  const start = async (e) => {
+  const saveDetails = async (e) => {
     e.preventDefault()
     const wrong = detailsError(d)
     if (wrong) return setError(wrong)
+    const details = { name: d.name.trim(), email: d.email.trim(), whatsapp: d.code.trim() + digits(d.phone) }
     setError('')
-    setStatus('leaving')
-    const params = new URLSearchParams(location.search)
-    const res = await post('/api/start', {
-      token,
-      name: d.name.trim(),
-      email: d.email.trim(),
-      whatsapp: d.code.trim() + digits(d.phone),
-      website: d.website,
-      utm: Object.fromEntries(UTM.filter((k) => params.get(k)).map((k) => [k, params.get(k)])),
-      landing_url: location.href,
-      referrer: document.referrer,
-    })
-    const data = res ? await res.clone().json().catch(() => ({})) : {}
-    if (data.token) {
-      ticket.set(data.token)
-      setToken(data.token)
-    }
+    setStatus('saving')
+    const res = await post('/api/details', { token, ...details })
     if (!res?.ok) {
       setError(await reason(res))
       return setStatus('details')
     }
-    if (data.url) return leave(data.url)
-    return check(data.token) // already paid
+    setLead({ ...lead, ...details })
+    setStatus('questions')
   }
 
   const send = async () => {
@@ -238,21 +253,21 @@ export default function Booking({ onClose }) {
         <p className="chip">45-min call</p>
         <h2 id="booking-title">Book My Clarity Call</h2>
 
+        {status === 'leaving' && <p className="wait" role="status">Opening the secure payment page…</p>}
         {status === 'checking' && <p className="wait" role="status">{returned ? 'Confirming your payment…' : 'One moment…'}</p>}
 
-        {(status === 'details' || status === 'leaving') && (
-          <form className="details" onSubmit={start} noValidate>
+        {(status === 'details' || status === 'saving') && (
+          <form className="details" onSubmit={saveDetails} noValidate>
+            <p className="picked">{pays && '₹99/- received, thank you. '}Now tell us how to reach you.</p>
             <label>Full name<input {...detail('name')} maxLength={200} autoComplete="name" placeholder="Your full name" /></label>
             <label>Email<input {...detail('email')} type="email" maxLength={200} autoComplete="email" placeholder="you@business.com" /></label>
             <div className="phone">
               <label>Code<input {...detail('code')} type="tel" maxLength={5} autoComplete="tel-country-code" /></label>
               <label>WhatsApp number<input {...detail('phone')} type="tel" maxLength={20} autoComplete="tel-national" placeholder="98765 43210" /></label>
             </div>
-            {/* honeypot: people never see this, bots fill it */}
-            <input {...detail('website')} className="trap" tabIndex={-1} autoComplete="off" aria-hidden="true" />
             {error && <p className="error" role="alert">{error}</p>}
-            <div className="move"><button className="cta" disabled={status === 'leaving'}>{status === 'leaving' ? 'Opening payment…' : 'Continue to Payment →'}</button></div>
-            <p className="fine">Pay ₹99 on Razorpay, then pick your date and time.</p>
+            <div className="move"><button className="cta" disabled={status === 'saving'}>{status === 'saving' ? 'One moment…' : 'Continue →'}</button></div>
+            <p className="fine">Private. We never share your details.</p>
           </form>
         )}
 
@@ -262,9 +277,17 @@ export default function Booking({ onClose }) {
             <p>If you just paid, wait a few seconds and check again. You will not be charged twice.</p>
             {error && <p className="error" role="alert">{error}</p>}
             <div className="move">
-              <button type="button" className={payUrl ? 'back' : 'cta'} onClick={() => check(token)}>Check again</button>
-              {payUrl && <button type="button" className="cta" onClick={() => leave(payUrl)}>Pay ₹99 →</button>}
+              <button type="button" className="back" onClick={() => check(token)}>Check again</button>
+              <button type="button" className="cta" onClick={pay}>Pay ₹99/- →</button>
             </div>
+          </div>
+        )}
+
+        {status === 'stuck' && (
+          <div className="wait">
+            <h3 ref={title} tabIndex={-1}>Sorry, that did not work.</h3>
+            <p className="error" role="alert">{error}</p>
+            <div className="move"><button type="button" className="cta" onClick={pay}>Start again →</button></div>
           </div>
         )}
 

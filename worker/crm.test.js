@@ -19,9 +19,13 @@ let old = null
 const razorpay = { links: {}, down: false }
 globalThis.fetch = async (url, { method, headers, body } = {}) => {
   if (url === 'https://learn.coachjyotirani.com/api/slots') return old ? Response.json({ days: old }) : new Response('', { status: 503 })
-  assert.ok(url.startsWith('https://api.razorpay.com/v1/payment_links'), url)
+  const path = url.replace('https://api.razorpay.com/v1', '')
+  assert.match(path, /^\/payment(_links|s)\b/)
   assert.equal(headers.Authorization, `Basic ${btoa('rzp_test_1:key-secret')}`)
   if (razorpay.down) return Response.json({ error: { description: 'down' } }, { status: 500 })
+  const paid = Object.values(razorpay.links).filter((l) => l.payments).map((l) => ({ id: l.payments[0].payment_id, description: l.id.replace('plink_', '#'), ...l.payer }))
+  if (path.startsWith('/payments?count=100&from=')) return Response.json({ items: [{ id: 'pay_other', description: null }, ...paid] })
+  if (path.startsWith('/payments/')) return Response.json(paid.find((p) => path.endsWith(`/${p.id}`)))
   if (method === 'GET') {
     const link = razorpay.links[url.split('/').pop()]
     return link ? Response.json(link) : Response.json({ error: { description: 'no such link' } }, { status: 400 })
@@ -30,7 +34,10 @@ globalThis.fetch = async (url, { method, headers, body } = {}) => {
   razorpay.links[id] = { ...JSON.parse(body), id, short_url: `https://rzp.io/i/${id}`, status: 'created', payments: null }
   return Response.json(razorpay.links[id])
 }
-const pay = (url) => Object.assign(razorpay.links[url.split('/').pop()], { status: 'paid', payments: [{ payment_id: 'pay_1' }] })
+const pay = (url, payer = { email: 'pay@x.test', contact: '+919000000001' }) => {
+  const link = razorpay.links[url.split('/').pop()]
+  Object.assign(link, { status: 'paid', payments: [{ payment_id: link.id.replace('plink', 'pay') }], payer })
+}
 const env = { DB: fakeD1(), ADMIN_ID: 'jyoti', ADMIN_PASSWORD: 'test-password-1' }
 const call = (method, path, body, { cookie, ip = '1.1.1.1', origin = 'https://x.test', use = env } = {}) =>
   worker.fetch(new Request(`https://x.test/api${path}`, {
@@ -42,7 +49,8 @@ const date = (n) => new Date(Date.now() + 5.5 * 60 * 60 * 1000 + n * DAY).toISOS
 const at = (n, time) => `${date(n)}T${time}:00+05:30`
 const person = { name: 'Asha', whatsapp: '+919876543210', email: 'a@x.test', utm: { utm_source: 'ig' } }
 const answers = { business_type: 'Founder', revenue: '₹5L–10L', yearly_revenue: '₹60L–1.2Cr', challenge: 'Stuck' }
-const start = async (change, opts) => { const res = await call('POST', '/start', { ...person, ...change }, opts); return { status: res.status, ...(await res.json()) } }
+const start = async (change, opts) => { const res = await call('POST', '/start', { utm: person.utm, ...change }, opts); return { status: res.status, ...(await res.json()) } }
+const details = async (token, change, opts) => (await call('POST', '/details', { token, ...person, ...change }, opts)).status
 const progress = async (token, opts) => { const res = await call('POST', '/progress', { token }, opts); return { status: res.status, ...(await res.json()) } }
 const book = async (token, slot_start, change, opts) => (await call('POST', '/book', { token, slot_start, ...answers, ...change }, opts)).status
 const list = async (use = env) => (await (await call('GET', '/admin/leads', null, { use, cookie: (await login()).split(';')[0] })).json()).leads
@@ -76,77 +84,92 @@ test('five wrong passwords block that visitor only', async () => {
   assert.ok(await login())
 })
 
-test('without Razorpay keys the questions open right away', async () => {
+test('without Razorpay keys the details open right away', async () => {
   const cookie = (await login()).split(';')[0]
-  for (const bad of [{ name: ' ' }, { whatsapp: '12' }, { email: 'a@b' }, { name: { a: 1 } }]) assert.equal((await start(bad)).status, 400)
   assert.equal((await start({}, { origin: 'https://evil.test' })).status, 403)
-  assert.equal((await start({ website: 'bot' })).token, undefined)
-  assert.equal((await list()).length, 0)
-
-  const { token, url } = await start({ name: "Robert'); DROP TABLE leads;--" })
+  const { token, url } = await start()
   assert.equal(url, null)
+  assert.equal((await progress(token)).paid, true)
+  assert.equal((await list()).length, 0) // nobody has said who they are yet
+  assert.equal(await book(token, at(5, '11:00')), 400) // details first
+
+  for (const bad of [{ name: ' ' }, { whatsapp: '12' }, { email: 'a@b' }, { name: { a: 1 } }]) assert.equal(await details(token, bad), 400)
+  assert.equal(await details('guess'), 404)
+  assert.equal(await details(token, { name: "Robert'); DROP TABLE leads;--" }), 200)
   assert.deepEqual((await progress(token)).lead, { ...person, name: "Robert'); DROP TABLE leads;--", landing_url: '', referrer: '' })
   assert.equal((await progress('guess')).status, 404)
   assert.equal(await book('guess', at(5, '11:00')), 404)
   assert.equal(await book(token, 'soon'), 400)
   assert.equal(await book(token, at(5, '11:00')), 201)
   assert.equal(await book(token, at(5, '12:00')), 400) // one booking for each payment
+  assert.equal(await details(token, { name: 'Someone else' }), 404)
   assert.equal((await progress(token)).status, 404)
   assert.notEqual((await start({ token })).token, token) // a finished booking is never overwritten
 
-  const first = (await list()).at(-1)
+  const [first] = await list()
   assert.deepEqual([first.slot_start, first.revenue, first.status, first.paid, first.synced], [new Date(at(5, '11:00')).toISOString(), '₹5L–10L', 'New', 0, 0])
   const patch = (id, body) => call('PATCH', `/admin/leads/${id}`, body, { cookie })
   assert.equal((await patch(first.id, { status: 'Won', paid: true, notes: 'Called' })).status, 200)
   assert.equal((await patch(first.id, { status: 'Hacked', email: 'x' })).status, 400)
   assert.equal((await patch(999, { paid: true })).status, 404)
-  const changed = (await list()).at(-1)
+  const [changed] = await list()
   assert.deepEqual([changed.status, changed.paid, changed.notes, changed.email], ['Won', 1, 'Called', 'a@x.test'])
 })
 
 test('with Razorpay keys nobody gets a time without paying', async () => {
   const use = { ...env, RAZORPAY_KEY_ID: 'rzp_test_1', RAZORPAY_KEY_SECRET: 'key-secret' }
   const on = { use }
+  assert.equal((await start({}, { use: { ...use, PAYMENTS: 'off' } })).url, null) // the switch in wrangler.jsonc wins over the keys
+  const before = (await list(use)).length
   const { token, url } = await start({}, on)
   const link = razorpay.links[url.split('/').pop()]
-  assert.deepEqual([link.amount, link.currency, link.customer.contact, link.callback_url], [9900, 'INR', '+919876543210', `https://x.test/?booking=${token}`])
+  assert.deepEqual([link.amount, link.currency, link.customer, link.callback_url], [9900, 'INR', undefined, `https://x.test/?booking=${token}`])
 
   assert.equal((await progress(token, on)).paid, false)
+  assert.equal(await details(token, {}, on), 402)
   assert.equal(await book(token, at(6, '11:00'), {}, on), 402)
   assert.equal(await book(token, at(6, '11:00'), { synced: true, paid: true }, on), 402)
   assert.equal(await book(token, '', { unfit: true }, on), 402)
+  assert.equal((await list(use)).length, before) // looked and did not pay: not in the list
 
-  // Came back without paying: same booking and same link, with the corrected name.
-  const again = await start({ token, name: 'Asha K' }, on)
+  // Came back without paying: same ticket and same link.
+  const again = await start({ token }, on)
   assert.deepEqual([again.token, again.url], [token, url])
-  // Paid, then pressed the button again: straight to the questions, no second charge.
+  // Paid, then pressed the button again: straight to the details, no second charge.
   pay(url)
   assert.equal((await start({ token }, on)).url, null)
-  assert.equal((await progress(token, on)).paid, true)
+  const back = await progress(token, on)
+  assert.deepEqual([back.paid, back.lead.name, back.lead.email, back.lead.whatsapp], [true, '', 'pay@x.test', '+919000000001']) // typed at Razorpay
+  assert.equal(await book(token, at(6, '11:00'), {}, on), 400) // details first
+  assert.equal(await details(token, { name: 'Asha K' }, on), 200)
   assert.equal(await book(token, '', { unfit: true, revenue: 'Below ₹3L' }, on), 200)
   let [mine] = await list(use)
-  assert.deepEqual([mine.status, mine.revenue, mine.paid, mine.payment_id, mine.slot_start], ['Not a fit', 'Below ₹3L', 1, 'pay_1', ''])
+  assert.deepEqual([mine.status, mine.revenue, mine.paid, mine.payment_id, mine.slot_start], ['Not a fit', 'Below ₹3L', 1, link.id.replace('plink', 'pay'), ''])
   assert.equal(await book(token, at(6, '11:00'), {}, on), 201) // had picked the wrong range
   ;[mine] = await list(use)
-  assert.deepEqual([mine.name, mine.status, mine.revenue], ['Asha K', 'New', '₹5L–10L'])
+  assert.deepEqual([mine.name, mine.email, mine.status, mine.revenue], ['Asha K', 'a@x.test', 'New', '₹5L–10L'])
 
-  // Paid but never came back: the admin list still finds the payment.
-  const lost = await start({ name: 'Lost' }, on)
-  pay(lost.url)
-  assert.deepEqual((await list(use))[0].paid, 1)
+  // Paid but never came back, after 40 others only looked: the admin list still finds them, with the number from Razorpay.
+  const lost = await start({}, on)
+  for (let i = 0; i < 40; i++) await start({}, on)
+  pay(lost.url, { email: 'void@razorpay.com', contact: '+919000000002' })
+  const found = (await list(use))[0]
+  assert.deepEqual([found.paid, found.name, found.email, found.whatsapp], [1, '', '', '+919000000002'])
+  assert.equal((await list(use)).length, before + 2)
 
   // An expired link gets a new one.
-  const slow = await start({ name: 'Slow' }, on)
+  const slow = await start({}, on)
   razorpay.links[slow.url.split('/').pop()].status = 'expired'
   assert.notEqual((await start({ token: slow.token }, on)).url, slow.url)
 
-  // Razorpay down: a clear message, details kept, and nobody gets in.
+  // Razorpay down: a clear message, nobody gets in, and the admin still sees the bookings.
   razorpay.down = true
-  const failed = await start({ name: 'Later' }, on)
+  const failed = await start({}, on)
   assert.deepEqual([failed.status, failed.url], [502, undefined])
   assert.equal((await progress(slow.token, on)).status, 500)
+  assert.equal(await details(slow.token, {}, on), 500)
   assert.equal(await book(slow.token, at(6, '12:00'), {}, on), 500)
-  assert.equal((await list(use))[0].name, 'Later')
+  assert.equal((await list(use)).length, before + 2)
   razorpay.down = false
   assert.equal((await start({ token: failed.token }, on)).token, failed.token)
 })
@@ -175,6 +198,7 @@ test('the calendar follows the times set in the admin', async () => {
   assert.deepEqual(await slots(3), { '19:00': true })
 
   const [a, b] = [(await start()).token, (await start()).token]
+  for (const token of [a, b]) await details(token)
   assert.equal(await book(a, at(4, '12:00')), 409) // sold on the other website
   assert.equal(await book(a, at(4, '13:00')), 409) // never offered
   assert.equal(await book(a, at(2, '10:00')), 409) // day off

@@ -2,13 +2,19 @@
 
 export const BRAND = 'Reality Rewired™'
 export const COACH = 'Jyoti Rani'
-export const CTA = 'Book Your Clarity Call @99\u00a0Rupees' // on every gold booking button
+export const CTA = 'Book Your Clarity Call @₹99/-' // on every gold booking button
 export const EMAIL = 'realityrewired123@gmail.com'
 export const SITE = 'https://learn.coachjyotirani.com'
 
+export const discover = [
+  ['target', 'What’s really holding back your growth'],
+  ['sparkle', 'Your hidden mindset and money patterns'],
+  ['next', 'Your next steps towards income growth'],
+]
+
 export const start = [
   'Book your call and complete the application carefully.',
-  'My team will review your application and speak with you to see if you’re a good fit.',
+  'We will review your application and speak with you to see if you’re a good fit.',
   'If you are eligible, we will invite you for a one-on-one clarity call.',
 ]
 
@@ -70,10 +76,16 @@ export const coach = {
   ],
 }
 
+// The first half is the top row. Each client needs video/<id>.mp4, video/<id>-clip.mp4 and images/<id>-clip.jpg.
 export const stories = {
   himanshu: ['Himanshu ji', 'Neurologist'],
+  mayank: ['Mayank'],
   yuvraj: ['Yuvraj'],
   yogesh: ['Yogesh'],
+  harshit: ['Harshit'],
+  ankit: ['Ankit'],
+  aarti: ['Aarti'],
+  baswaraj: ['Baswaraj'],
   preeti: ['Dr. Preeti Bajaj'],
   atulya: ['Atulya Gangwar'],
 }

@@ -5,7 +5,7 @@ import './admin.css'
 import Availability from './Availability'
 
 const UPCOMING = 'Upcoming calls'
-const OPEN = 'No time picked' // stopped before or after paying
+const OPEN = 'No time picked' // paid, then stopped
 
 async function api(path, method = 'GET', body) {
   const res = await fetch(`/api/admin${path}`, { method, body: body && JSON.stringify(body), signal: AbortSignal.timeout(20000) })
@@ -77,7 +77,7 @@ function Lead({ lead, statuses, onChange }) {
   return (
     <details className="entry">
       <summary>
-        <b>{lead.name}</b>
+        <b>{lead.name || 'No name given yet'}</b>
         <span>{call(lead)}</span>
         <span>{lead.revenue}</span>
         <span className="tags">
@@ -88,8 +88,8 @@ function Lead({ lead, statuses, onChange }) {
       </summary>
       <div className="more">
         <dl>
-          <div><dt>WhatsApp</dt><dd><a href={`https://wa.me/${lead.whatsapp.replace(/\D/g, '')}`} target="_blank" rel="noreferrer">{phone(lead.whatsapp)}</a></dd></div>
-          <div><dt>Email</dt><dd><a href={`mailto:${lead.email}`}>{lead.email}</a></dd></div>
+          <div><dt>WhatsApp</dt><dd>{lead.whatsapp ? <a href={`https://wa.me/${lead.whatsapp.replace(/\D/g, '')}`} target="_blank" rel="noreferrer">{phone(lead.whatsapp)}</a> : '–'}</dd></div>
+          <div><dt>Email</dt><dd>{lead.email ? <a href={`mailto:${lead.email}`}>{lead.email}</a> : '–'}</dd></div>
           <div><dt>Describes them</dt><dd>{lead.business_type || '–'}</dd></div>
           <div><dt>Yearly revenue</dt><dd>{lead.yearly_revenue || '–'}</dd></div>
           <div><dt>Received</dt><dd>{when(lead.created_at)}</dd></div>
@@ -161,7 +161,7 @@ function Admin() {
       <div hidden={!times}><Availability api={api} onError={failed} /></div>
       <div hidden={times}>
         <div className="field"><input type="search" aria-label="Search bookings" placeholder="Search name, number, email or notes" value={search} onChange={(e) => setSearch(e.target.value)} /></div>
-        {data.payments !== 'live' && <p className="hint">{data.payments === 'off' ? 'Payments are off: visitors book without paying. Add RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET in Cloudflare.' : 'Razorpay is in test mode: no real money is collected.'}</p>}
+        {data.payments !== 'live' && <p className="hint">{data.payments === 'off' ? 'Payments are off: visitors book without paying.' : 'Razorpay is in test mode: no real money is collected.'}</p>}
         <div className="tabs">
           {['All', UPCOMING, OPEN, ...data.statuses].map((name) => (
             <button key={name} aria-pressed={tab === name} onClick={() => setTab(name)}>{name} <b>{data.leads.filter((l) => inTab(l, name)).length}</b></button>

@@ -26,7 +26,7 @@
 .faq details { transition: border-color 0.3s, background 0.3s; }
 .faq details:is(:hover, [open]) { background: rgb(255 255 255 / 0.1); }
 
-/* no motion wanted: the row stands still and scrolls by hand */
+/* no motion wanted: the rows stand still and scroll by hand */
 @media (prefers-reduced-motion: reduce) {
   .reel { overflow-x: auto; }
   .reel [aria-hidden='true'] { display: none; }
@@ -69,6 +69,7 @@
 
   /* ---------- hero ---------- */
   .reel > div { animation: slide 40s linear infinite paused; }
+  .reel > div + div { animation-direction: reverse; animation-delay: -4s; } /* the other way, and half a card ahead */
   .live .reel:not(.held) > div { animation-play-state: running; }
   @media (hover: hover) { .live .reel:hover > div { animation-play-state: paused; } }
   @keyframes slide { from { transform: translateX(-50%); } } /* left to right */
