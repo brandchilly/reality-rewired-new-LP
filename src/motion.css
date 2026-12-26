@@ -26,6 +26,12 @@
 .faq details { transition: border-color 0.3s, background 0.3s; }
 .faq details:is(:hover, [open]) { background: rgb(255 255 255 / 0.1); }
 
+/* no motion wanted: the row stands still and scrolls by hand */
+@media (prefers-reduced-motion: reduce) {
+  .reel { overflow-x: auto; }
+  .reel [aria-hidden='true'] { display: none; }
+}
+
 @media (prefers-reduced-motion: no-preference) {
   .faq details::details-content { height: 0; overflow: clip; transition: height 0.35s ease, content-visibility 0.35s allow-discrete; }
   .faq [open]::details-content { height: auto; }
@@ -62,6 +68,10 @@
   @keyframes shine { 45%, 100% { background-position: -40% 0, 0 0; } }
 
   /* ---------- hero ---------- */
+  .reel > div { animation: slide 40s linear infinite paused; }
+  .live .reel:not(.held) > div { animation-play-state: running; }
+  @media (hover: hover) { .live .reel:hover > div { animation-play-state: paused; } }
+  @keyframes slide { from { transform: translateX(-50%); } } /* left to right */
   .live .aurora i, .live.finale .aurora i { animation: drift 16s ease-in-out infinite alternate; }
   .live .aurora i:nth-child(2) { animation-duration: 21s; animation-direction: alternate-reverse; }
   .live .aurora i:nth-child(3) { animation-duration: 12s; }

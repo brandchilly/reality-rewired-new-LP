@@ -95,7 +95,7 @@ export default function Booking({ onClose }) {
       onClick={(e) => e.target === dialog.current && dialog.current.close()}>
       <div className="booking-body">
         <button type="button" className="close" aria-label="Close" onClick={() => dialog.current.close()}>×</button>
-        <p className="chip">Free 45-min call</p>
+        <p className="chip">45-min call</p>
         <h2 id="booking-title">Book My Clarity Call</h2>
 
         {status === 'done' && (

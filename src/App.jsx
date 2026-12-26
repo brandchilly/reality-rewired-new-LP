@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import Booking from './Booking'
 import { useMotion } from './motion'
 import { ICONS } from './icons'
-import { BRAND, COACH, EMAIL, SITE, coach, credentials, deliverables, faqs, phases, problems, reasons, steps, stories } from './content'
+import { BRAND, COACH, CTA, EMAIL, SITE, coach, credentials, deliverables, faqs, fit, phases, problems, reasons, start, steps, stories } from './content'
 
 const Icon = ({ name }) => (
   <svg className={`icon i-${name}`} viewBox="0 0 256 256" aria-hidden="true">
@@ -25,7 +25,8 @@ const Heading = ({ eyebrow, children }) => (
   </header>
 )
 
-const pauseOthers = (e) => document.querySelectorAll('video').forEach((v) => v !== e.target && v.pause())
+// The silent clips in the moving row are the only looping videos, and they never compete for sound.
+const pauseOthers = (e) => document.querySelectorAll('video:not([loop])').forEach((v) => v !== e.target && v.pause())
 
 const play = (v) => v.play().catch(() => {}) // refused or interrupted: the play button simply stays
 
@@ -103,6 +104,49 @@ const Story = ({ id }) => {
   )
 }
 
+// All client videos in a moving row: short silent clips, and a click plays the full story with sound.
+// The set is there twice so the loop has no gap.
+function Reel() {
+  const row = useRef(null)
+  const [open, setOpen] = useState(-1)
+  useEffect(() => {
+    const videos = row.current.querySelectorAll('video')
+    if (open >= 0) {
+      pauseOthers({ target: videos[open] })
+      play(videos[open])
+    }
+    const still = matchMedia('(prefers-reduced-motion: reduce)').matches
+    const io = new IntersectionObserver((entries) => entries.forEach(({ target: v, isIntersecting }) => {
+      if (!isIntersecting) v.pause()
+      else if (!still || !v.loop) play(v)
+    }))
+    videos.forEach((v) => io.observe(v))
+    return () => io.disconnect()
+  }, [open])
+
+  const ids = Object.keys(stories)
+  return (
+    <div className={open < 0 ? 'reel' : 'reel held'} ref={row}>
+      <div>
+        {[...ids, ...ids].map((id, i) => {
+          const [name, role] = stories[id]
+          const on = open === i
+          const copy = i >= ids.length
+          return (
+            <button type="button" key={i} onClick={() => setOpen(on ? -1 : i)} aria-hidden={copy} tabIndex={copy ? -1 : 0}
+              aria-label={on ? `Stop ${name}'s story` : `Play ${name}'s story with sound`}>
+              <video src={`video/${id}${on ? '' : '-clip'}.mp4`} poster={`images/${id}.jpg`} preload="none" muted={!on} loop={!on} playsInline
+                onPause={() => on && setOpen(-1)} />
+              <Icon name={on ? 'sound' : 'muted'} />
+              <span className="who">{name}{role && <small>{role}</small>}</span>
+            </button>
+          )
+        })}
+      </div>
+    </div>
+  )
+}
+
 const n = (i) => ({ '--i': i })
 
 // Decorative mini-visuals for "What You Get". The wording is taken from the problems and phases on this page.
@@ -146,8 +190,8 @@ const ART = {
 export default function App() {
   useMotion()
   const [booking, setBooking] = useState(false)
-  const cta = (label = 'Book My Clarity Call') => (
-    <button type="button" className="cta" onClick={() => setBooking(true)}>{label}<span><Icon name="arrow" /></span></button>
+  const cta = () => (
+    <button type="button" className="cta" onClick={() => setBooking(true)}>{CTA}<span><Icon name="arrow" /></span></button>
   )
   const disclaimer = <p className="fine">These clients shared their own experiences. Individual results vary.</p>
 
@@ -155,7 +199,7 @@ export default function App() {
     <>
       <div className="topbar">
         <Logo />
-        <button type="button" onClick={() => setBooking(true)}>Book a call</button>
+        <button type="button" onClick={() => setBooking(true)}>Book Your Clarity</button>
       </div>
 
       <main>
@@ -170,11 +214,30 @@ export default function App() {
             </p>
             <div className="vsl" id="video"><Video src="video/vsl.mp4" poster="images/vsl-poster.jpg" label="Jyoti's video" auto /></div>
             {cta()}
-            <p className="fine">Free 45-min private call · Limited slots each week · No obligation<br />“2X” is the program's goal, not a guarantee of earnings.</p>
+            <p className="refund">100% Refundable If We Don’t Solve Your Problem</p>
+            <p className="fine">45-min private call · Limited slots each week · No obligation<br />“2X” is the program's goal, not a guarantee of earnings.</p>
+            <div className="start">
+              <h2>How to get started</h2>
+              <ul>{start.map((text) => <li key={text}>{text}</li>)}</ul>
+            </div>
+            <Heading eyebrow="What clients say">Real people. <span className="gold">Real shifts.</span></Heading>
+            <Reel />
+            {disclaimer}
           </div>
         </section>
 
-        <section className="wrap">
+        <section className="wrap fit">
+          <Heading>
+            This program is <span className="gold">designed for you if</span>
+          </Heading>
+          <ul className="grid">
+            {fit.map((text) => <li className="card reveal" key={text}><Tile name="check" /><p>{text}</p></li>)}
+          </ul>
+          {cta()}
+        </section>
+
+        {/* The sections marked `hidden` are switched off for now. Remove the word to show one again. */}
+        <section className="wrap" hidden>
           <Heading eyebrow="Sound familiar?">
             Earning more, but <span className="gold">keeping less?</span>
           </Heading>
@@ -186,7 +249,7 @@ export default function App() {
           <p className="after">It's not your strategy or your work ethic. <span className="gold">It's something deeper.</span></p>
         </section>
 
-        <section className="wrap">
+        <section className="wrap" hidden>
           <Heading eyebrow="The Reality Rewired™ Framework">3 phases. 90 days. <span className="gold">One new identity.</span></Heading>
           <div className="path">
             <div className="track" aria-hidden="true"><i />{phases.map(([icon], i) => <b key={icon}>0{i + 1}</b>)}</div>
@@ -205,7 +268,7 @@ export default function App() {
           {cta()}
         </section>
 
-        <section className="wrap">
+        <section className="wrap" hidden>
           <Heading>What <span className="gold">You Get</span></Heading>
           <div className="grid three">
             {deliverables.map(([art, title, text]) => (
@@ -217,7 +280,32 @@ export default function App() {
           {cta()}
         </section>
 
-        <section className="wrap">
+        <section className="daylight" hidden>
+          <div className="wrap">
+            <Heading>The <span className="gold">Real Reason</span></Heading>
+            <div className="grid reasons">
+              {reasons.map(([title, text]) => (
+                <article className="card reason reveal" key={title}><h3>{title}</h3><p>{text}</p></article>
+              ))}
+            </div>
+          </div>
+        </section>
+
+        <section className="stack">
+          <div className="wrap"><Heading>Meet Coach <span className="gold">Jyoti Rani</span></Heading></div>
+          <article className="reveal">
+            <div className="wrap">
+              <div className="photo"><img src="images/jyoti-rani.jpg" alt={COACH} loading="lazy" /></div>
+              <div>
+                <h3>{coach.title}</h3>
+                {coach.text.map((t) => <p key={t}>{t}</p>)}
+                {cta()}
+              </div>
+            </div>
+          </article>
+        </section>
+
+        <section className="wrap" hidden>
           <Heading>What <span className="gold">Jyoti Brings</span></Heading>
           <div className="grid four brings">
             {credentials.map(([icon, title, sub, text]) => (
@@ -230,33 +318,7 @@ export default function App() {
           {cta()}
         </section>
 
-        <section className="daylight">
-          <div className="wrap">
-            <Heading>The <span className="gold">Real Reason</span></Heading>
-            <div className="grid reasons">
-              {reasons.map(([title, text]) => (
-                <article className="card reason reveal" key={title}><h3>{title}</h3><p>{text}</p></article>
-              ))}
-            </div>
-          </div>
-        </section>
-
-        <section className="stack">
-          <div className="wrap"><Heading>Meet <span className="gold">Your Coach</span></Heading></div>
-          {coach.map(({ image, title, text }) => (
-            <article className="reveal" key={title}>
-              <div className="wrap">
-                <div className="photo"><img src={image} alt={COACH} loading="lazy" /></div>
-                <div>
-                  <h3>{title}</h3>
-                  {text.map((t) => <p key={t}>{t}</p>)}
-                </div>
-              </div>
-            </article>
-          ))}
-        </section>
-
-        <section className="wrap">
+        <section className="wrap" hidden>
           <Heading eyebrow="What clients say">Real people. <span className="gold">Real shifts.</span></Heading>
           <div className="grid three stories"><Story id="himanshu" /><Story id="preeti" /><Story id="atulya" /></div>
           {disclaimer}
@@ -270,7 +332,7 @@ export default function App() {
           </div>
         </section>
 
-        <section className="wrap">
+        <section className="wrap" hidden>
           <Heading>How to <span className="gold">Join</span></Heading>
           <div className="grid three join">
             <Story id="yogesh" />
@@ -293,7 +355,7 @@ export default function App() {
             <h2>Same patterns, same numbers. <span className="gold">Or you can rewire them.</span></h2>
             <p>Spend the next 90 days fixing what's underneath, so your growth finally stays.</p>
             <p className="chip">Ek decision. 90 din. Nayi identity.</p>
-            {cta("Yes, I'm Ready. Book My Call")}
+            {cta()}
           </div>
         </section>
       </main>

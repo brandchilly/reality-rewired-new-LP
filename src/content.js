@@ -2,8 +2,23 @@
 
 export const BRAND = 'Reality Rewired™'
 export const COACH = 'Jyoti Rani'
+export const CTA = 'Book Your Clarity Call @99\u00a0Rupees' // on every gold booking button
 export const EMAIL = 'realityrewired123@gmail.com'
 export const SITE = 'https://learn.coachjyotirani.com'
+
+export const start = [
+  'Book your call and complete the application carefully.',
+  'My team will review your application and speak with you to see if you’re a good fit.',
+  'If you are eligible, we will invite you for a one-on-one clarity call.',
+]
+
+export const fit = [
+  'You are stuck on the same income despite trying new strategies',
+  'Money comes & goes and never feels enough',
+  'You constantly worry about money and feel stressed',
+  'You see less talented people making more money than you',
+  'You feel something invisible is holding you back',
+]
 
 export const problems = [
   ['trend', 'Revenue goes up, then an unexpected expense drags you back to the same number.'],
@@ -45,34 +60,30 @@ export const reasons = [
   ['“Zyada paisa aayega toh bigad jaoge.”', 'But your subconscious still does.'],
 ]
 
-export const coach = [
-  {
-    image: 'images/jyoti-rani.jpg',
-    title: 'Jyoti Rani, Wealth Identity Coach',
-    text: ["I don't do hype. I do discipline.", 'Today I combine Air Force discipline with deep subconscious and energy work to help founders break the patterns keeping their income stuck.'],
-  },
-  {
-    image: 'images/jyoti-desk.jpg',
-    title: 'Indian Air Force Veteran',
-    text: ['In the Air Force, I mentored juniors and jawans and learned that people change through routine, accountability and identity, not motivation.', 'Air Force ne mujhe discipline sikhaya. Ab main founders ko sikhati hoon ki growth tikti kaise hai.'],
-  },
-]
+export const coach = {
+  title: 'From Indian Air Force Officer to Corporate Leader to Wealth Manifestation Coach.',
+  text: [
+    'Jyoti Rani’s journey is one of discipline, courage and reinvention. She served for 10 years as an officer in the Indian Air Force before transitioning into the corporate world and taking on senior leadership responsibilities at a leading global investment banking organization.',
+    'Her experiences in leadership, high-pressure environments and personal reinvention shaped her understanding of confidence, identity, decision-making and personal growth.',
+    'Today, she brings these experiences into her coaching through the Reality Rewired™ framework.',
+    'Her approach combines identity and belief work, emotional awareness and practical, goal-oriented action to help ambitious individuals work towards meaningful personal and financial growth.',
+  ],
+}
 
 export const stories = {
   himanshu: ['Himanshu ji', 'Neurologist'],
+  yuvraj: ['Yuvraj'],
+  yogesh: ['Yogesh'],
   preeti: ['Dr. Preeti Bajaj'],
   atulya: ['Atulya Gangwar'],
-  yogesh: ['Yogesh'],
-  yuvraj: ['Yuvraj'],
 }
 
 export const faqs = [
   ['What is Reality Rewired™?', 'A 90-day live group coaching program, delivered online, for business owners, entrepreneurs and founders. It is designed to clear subconscious money blocks, rewire your wealth identity and expand your capacity to create and receive wealth.'],
-  ['Is the Clarity Call really free?', 'Yes. It is a free, private 45-minute call with no obligation. No payment is taken to book it.'],
   ['What happens on the call?', 'Jyoti helps you find the pattern holding your income back, and you both see whether the program is right for you. The program is offered only to applicants who are a good fit after the call.'],
   ['Who is this for?', 'Business owners, entrepreneurs and founders. Right now we are working with individuals who have a monthly income of at least ₹3 lakh.'],
   ['Do you guarantee I will 2X my income?', 'No. “2X” is the program’s goal, not a guarantee of earnings. Results vary from person to person, and we do not promise any specific income.'],
-  ['What if I don’t see a shift?', 'If you attend all sessions, do the weekly practice for 12 weeks and still don’t see a clear, measurable shift in how you think, decide and act around money, coaching continues for another 90 days, free. Refunds are conditional, so please read the Refund Policy before enrolling.'],
+  ['What if I don’t see a shift?', 'If you attend all sessions, do the weekly practice for 12 weeks and still don’t see a clear, measurable shift in how you think, decide and act around money, coaching continues for another 90 days at no extra cost. Refunds are conditional, so please read the Refund Policy before enrolling.'],
 ]
 
 export const steps = [
