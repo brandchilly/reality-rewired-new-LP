@@ -1,5 +1,6 @@
 // Run: node --test worker/crm.test.js
 import assert from 'node:assert/strict'
+import { createHmac } from 'node:crypto'
 import { DatabaseSync } from 'node:sqlite'
 import { test } from 'node:test'
 import worker from './index.js'
@@ -172,6 +173,91 @@ test('with Razorpay keys nobody gets a time without paying', async () => {
   assert.equal((await list(use)).length, before + 2)
   razorpay.down = false
   assert.equal((await start({ token: failed.token }, on)).token, failed.token)
+})
+
+test('payment page: only real ₹99 payments to the right account count, each one once', async () => {
+  const secret = 'webhook-secret-for-tests'
+  for (const table of ['leads', 'payments', 'attempts']) await env.DB.prepare(`DELETE FROM ${table}`).run()
+  const use = { ...env, RAZORPAY_WEBHOOK_SECRET: secret }
+  const on = { use }
+  const page = 'https://rzp.io/rzp/gUkEeIRI'
+  // The message as in Razorpay's documents. It comes from their server, so without an Origin.
+  const message = (id, payer, change) => JSON.stringify({
+    entity: 'event', account_id: 'acc_TQqFMCZ085w5XJ', event: 'payment.captured', contains: ['payment'],
+    payload: { payment: { entity: { id, entity: 'payment', amount: 9900, currency: 'INR', status: 'captured', notes: [], ...payer } } }, ...change,
+  })
+  const send = async (raw, signature = createHmac('sha256', secret).update(raw).digest('hex'), to = use) =>
+    (await worker.fetch(new Request('https://x.test/api/payment-received', { method: 'POST', body: raw, headers: signature ? { 'X-Razorpay-Signature': signature } : {} }), to)).status
+  const mine = { email: 'Pay@X.test', contact: '+919000000001', notes: { name: 'Asha Pay', email: 'Pay@X.test', phone: '9000000001' } }
+
+  // Nothing changes on the website until the secret is there.
+  for (const RAZORPAY_WEBHOOK_SECRET of [undefined, '', 'too-short']) {
+    const off = { ...use, RAZORPAY_WEBHOOK_SECRET }
+    assert.equal(await send(message('pay_a', mine), undefined, off), 503)
+    assert.equal((await start({}, { use: off })).url, null)
+  }
+  assert.equal((await start({}, { use: { ...use, PAYMENTS: 'off' } })).url, null)
+
+  // Everybody goes to Jyoti's page. The second time the form asks first if they paid already.
+  const a = await start({}, on)
+  assert.deepEqual([a.url, a.page, a.known], [page, true, false])
+  assert.deepEqual([(await start({ token: a.token }, on)).known, (await progress(a.token, on)).paid], [true, false])
+  assert.equal(await details(a.token, {}, on), 402)
+  assert.equal(await book(a.token, at(6, '11:00'), {}, on), 402)
+  assert.equal(await book(a.token, '', { unfit: true }, on), 402)
+
+  // Fake, changed or unsuitable messages.
+  const raw = message('pay_a', mine)
+  const good = createHmac('sha256', secret).update(raw).digest('hex')
+  for (const bad of ['', 'x', '0'.repeat(64), good.toUpperCase(), createHmac('sha256', 'another-secret-of-mine').update(raw).digest('hex')]) assert.equal(await send(raw, bad), 401)
+  assert.equal(await send(raw.replace('9900', '9901'), good), 401)
+  assert.equal(await send(message('pay_a', mine, { account_id: 'acc_somebodyelse1' })), 400)
+  for (const other of [message('pay_a', { ...mine, amount: 100 }), message('pay_a', { ...mine, amount: '9900' }), message('pay_a', { ...mine, currency: 'USD' }),
+    message('pay_a', mine, { event: 'payment.failed' }), message('', mine), message('pay_a', mine, { payload: {} })]) assert.equal(await send(other), 200)
+  assert.equal((await list(use)).length, 0)
+  assert.equal(await details(a.token, { whatsapp: '+919000000001' }, on), 402)
+
+  // Paid. Sent twice, also at the same moment. The admin sees them before they fill in anything.
+  assert.deepEqual(await Promise.all([send(raw), send(raw)]), [200, 200])
+  assert.equal(await send(raw), 200)
+  let rows = await list(use)
+  assert.deepEqual(rows.map((l) => [l.name, l.whatsapp, l.email, l.paid, l.payment_id, l.slot_start]), [['Asha Pay', '+919000000001', 'Pay@X.test', 1, 'pay_a', '']])
+
+  // The number or the email must be theirs. Nobody gets to see what the payer typed.
+  const b = await start({}, on)
+  assert.equal(await details(b.token, {}, on), 402)
+  assert.deepEqual((await progress(b.token, on)).lead.email, '')
+  assert.deepEqual((await Promise.all([details(a.token, { whatsapp: '9000000001' }, on), details(b.token, { email: 'pay@x.TEST' }, on)])).sort(), [200, 402]) // one payment, two people
+  const [winner, loser] = (await progress(a.token, on)).paid ? [a, b] : [b, a]
+  assert.equal((await progress(winner.token, on)).lead.name, 'Asha')
+  assert.equal((await start({ token: winner.token }, on)).url, null) // never charge twice
+  assert.equal(await details(loser.token, { whatsapp: '+919000000001' }, on), 402)
+  assert.equal(await book(winner.token, at(6, '11:00'), {}, on), 201)
+  rows = await list(use)
+  assert.deepEqual(rows.map((l) => [l.name, l.paid, l.payment_id, l.utm, l.slot_start]), [['Asha', 1, 'pay_a', '{"utm_source":"ig"}', new Date(at(6, '11:00')).toISOString()]])
+  assert.equal(await details(loser.token, { whatsapp: '+919000000001' }, on), 402) // still used after booking
+
+  // Says they paid, but nothing came in: may go on, and the admin is told to check. A late message then ticks the same booking.
+  assert.equal(await details(loser.token, { name: 'Late', whatsapp: '+919000000002', unsure: true }, on), 200)
+  assert.equal((await start({ token: loser.token }, on)).url, null)
+  assert.equal(await book(loser.token, at(6, '12:00'), {}, on), 201)
+  rows = await list(use)
+  assert.deepEqual([rows.length, rows[0].name, rows[0].paid, rows[0].page, rows[0].payment_id], [2, 'Late', 0, 1, null])
+  assert.equal(await send(message('pay_b', { email: 'void@razorpay.com', contact: '+919000000002' })), 200)
+  rows = await list(use)
+  assert.deepEqual([rows.length, rows[0].name, rows[0].paid, rows[0].payment_id], [2, 'Late', 1, 'pay_b'])
+
+  // Refunded and unticked by the admin: that payment no longer opens the form.
+  assert.equal(await send(message('pay_c', { email: 'c@x.test', contact: '+919000000003' })), 200)
+  const [refunded] = await list(use)
+  await call('PATCH', `/admin/leads/${refunded.id}`, { paid: false }, { use, cookie: (await login()).split(';')[0] })
+  assert.equal(await details((await start({}, on)).token, { whatsapp: '+919000000003' }, on), 402)
+
+  // Nobody can try out numbers one after the other.
+  const guess = await start({}, on)
+  const tries = []
+  for (let i = 0; i < 61; i++) tries.push(await details(guess.token, { whatsapp: `+9180000000${10 + i}` }, { use, ip: '3.3.3.3' }))
+  assert.deepEqual([tries[59], tries[60]], [402, 429])
 })
 
 test('the calendar follows the times set in the admin', async () => {

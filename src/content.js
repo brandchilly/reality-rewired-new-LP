@@ -1,4 +1,5 @@
 // All page copy lives here. Source: learn.coachjyotirani.com (page, About, Terms and Refund Policy).
+// The About, Privacy, Terms and Refund pages are public/*.html. A new price or refund promise must be changed there too.
 
 export const BRAND = 'Reality Rewired™'
 export const COACH = 'Jyoti Rani'
@@ -95,7 +96,7 @@ export const faqs = [
   ['What happens on the call?', 'Jyoti helps you find the pattern holding your income back, and you both see whether the program is right for you. The program is offered only to applicants who are a good fit after the call.'],
   ['Who is this for?', 'Business owners, entrepreneurs and founders. Right now we are working with individuals who have a monthly income of at least ₹3 lakh.'],
   ['Do you guarantee I will 2X my income?', 'No. “2X” is the program’s goal, not a guarantee of earnings. Results vary from person to person, and we do not promise any specific income.'],
-  ['What if I don’t see a shift?', 'If you attend all sessions, do the weekly practice for 12 weeks and still don’t see a clear, measurable shift in how you think, decide and act around money, coaching continues for another 90 days at no extra cost. Refunds are conditional, so please read the Refund Policy before enrolling.'],
+  ['What if I don’t see a shift?', 'If you attend all sessions, do the weekly practice for 12 weeks and still don’t see a clear, measurable shift in how you think, decide and act around money, coaching continues for another 90 days at no extra cost. The ₹99 call fee is 100% refundable if we don’t solve your problem. The program fee is refundable only under certain conditions, so please read the Refund Policy before enrolling.'],
 ]
 
 export const steps = [

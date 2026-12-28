@@ -326,7 +326,7 @@ footer { padding-block: 40px; }
 .wait h3:focus { outline: none; }
 .wait h3 + p { margin-top: 8px; }
 .wait .error { margin-top: 12px; }
-.wait .move { flex-wrap: wrap; } /* two buttons do not fit side by side on the smallest phones */
+:is(.wait, .details) .move { flex-wrap: wrap; } /* two buttons do not fit side by side on the smallest phones */
 .unfit { margin-top: 18px; padding: 20px; border: 1px solid rgb(238 187 85 / 0.45); border-radius: 18px; background: rgb(238 187 85 / 0.1); color: var(--ivory); }
 .unfit h4 { font-size: 21px; color: var(--champagne); }
 .unfit p { margin-top: 6px; }

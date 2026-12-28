@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import Booking from './Booking'
 import { useMotion } from './motion'
 import { ICONS } from './icons'
-import { BRAND, COACH, CTA, EMAIL, SITE, coach, credentials, deliverables, discover, faqs, fit, phases, problems, reasons, start, steps, stories } from './content'
+import { BRAND, COACH, CTA, EMAIL, coach, credentials, deliverables, discover, faqs, fit, phases, problems, reasons, start, steps, stories } from './content'
 
 const Icon = ({ name }) => (
   <svg className={`icon i-${name}`} viewBox="0 0 256 256" aria-hidden="true">
@@ -378,10 +378,10 @@ export default function App() {
           <div className="foot-end">
             <span>© 2026 Reality Rewired™ by {COACH}</span>
             <nav aria-label="Legal">
-              <a href={`${SITE}/about-us`}>About Us</a>
-              <a href={`${SITE}/privacy-policy`}>Privacy Policy</a>
-              <a href={`${SITE}/terms`}>Terms</a>
-              <a href={`${SITE}/refund-policy`}>Refund Policy</a>
+              <a href="about-us.html">About Us</a>
+              <a href="privacy-policy.html">Privacy Policy</a>
+              <a href="terms.html">Terms</a>
+              <a href="refund-policy.html">Refund Policy</a>
             </nav>
           </div>
         </div>

@@ -32,7 +32,7 @@ const COLUMNS = [
   ['Received (IST)', (l) => when(l.created_at)], ['Call time (IST)', call], ['Name', (l) => l.name],
   ['WhatsApp', (l) => phone(l.whatsapp)], ['Email', (l) => l.email], ['Describes them', (l) => l.business_type],
   ['Monthly income', (l) => l.revenue], ['Yearly revenue', (l) => l.yearly_revenue], ['Challenge', (l) => l.challenge],
-  ['Status', (l) => l.status], ['Rs 99 paid', (l) => (l.paid ? 'Yes' : 'No')], ['Razorpay payment', (l) => l.payment_id ?? ''], ['Notes', (l) => l.notes], ['Came from', source],
+  ['Status', (l) => l.status], ['Rs 99 paid', (l) => (l.paid ? 'Yes' : l.page ? 'Check' : 'No')], ['Razorpay payment', (l) => l.payment_id ?? ''], ['Notes', (l) => l.notes], ['Came from', source],
   ['In Leads CRM', (l) => (l.synced ? 'Yes' : 'No')],
 ]
 
@@ -82,7 +82,7 @@ function Lead({ lead, statuses, onChange }) {
         <span>{lead.revenue}</span>
         <span className="tags">
           {!lead.synced && lead.slot_start && <i className="warn">Not in Leads CRM</i>}
-          {lead.paid ? <i>₹99 paid</i> : <i className="warn">Not paid</i>}
+          {lead.paid ? <i>₹99 paid</i> : <i className="warn">{lead.page ? 'Payment to check' : 'Not paid'}</i>}
           <i data-status={lead.status}>{lead.status}</i>
         </span>
       </summary>
@@ -161,7 +161,7 @@ function Admin() {
       <div hidden={!times}><Availability api={api} onError={failed} /></div>
       <div hidden={times}>
         <div className="field"><input type="search" aria-label="Search bookings" placeholder="Search name, number, email or notes" value={search} onChange={(e) => setSearch(e.target.value)} /></div>
-        {data.payments !== 'live' && <p className="hint">{data.payments === 'off' ? 'Payments are off: visitors book without paying.' : 'Razorpay is in test mode: no real money is collected.'}</p>}
+        {['off', 'test'].includes(data.payments) && <p className="hint">{data.payments === 'off' ? 'Payments are off: visitors book without paying.' : 'Razorpay is in test mode: no real money is collected.'}</p>}
         <div className="tabs">
           {['All', UPCOMING, OPEN, ...data.statuses].map((name) => (
             <button key={name} aria-pressed={tab === name} onClick={() => setTab(name)}>{name} <b>{data.leads.filter((l) => inTab(l, name)).length}</b></button>
