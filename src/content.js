@@ -5,7 +5,6 @@ export const BRAND = 'Reality Rewired™'
 export const COACH = 'Jyoti Rani'
 export const CTA = 'Book Your Clarity Call @₹99/-' // on every gold booking button
 export const EMAIL = 'realityrewired123@gmail.com'
-export const SITE = 'https://learn.coachjyotirani.com'
 
 export const discover = [
   ['target', 'What’s really holding back your growth'],
@@ -101,6 +100,6 @@ export const faqs = [
 
 export const steps = [
   ['Watch the video', 'See why strategy alone never breaks a money ceiling.'],
-  ['Book your Clarity Call', 'Answer a few questions and pick a time.'],
+  ['Book your Clarity Call', 'Pay ₹99 and fill out the application form.'],
   ['Get clarity', 'In 45 minutes, find the pattern holding your income back and see if the program is right for you.'],
 ]

@@ -199,7 +199,7 @@ const ART = {
 
 export default function App() {
   useMotion()
-  const [booking, setBooking] = useState(() => new URLSearchParams(location.search).has('booking')) // back from paying
+  const [booking, setBooking] = useState(false)
   const cta = () => (
     <button type="button" className="cta" onClick={() => setBooking(true)}>{CTA}<span><Icon name="arrow" /></span></button>
   )
