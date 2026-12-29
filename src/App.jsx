@@ -227,7 +227,7 @@ export default function App() {
             <p className="refund">100% Refundable If We Don’t Solve Your Problem</p>
             <div className="start">
               <h2>How to get started</h2>
-              <ul>{start.map((text) => <li key={text}>{text}</li>)}</ul>
+              <ul>{start.map(([title, text]) => <li key={title}><strong>{title}:</strong> {text}</li>)}</ul>
             </div>
             <Heading eyebrow="What clients say">Real people. <span className="gold">Real shifts.</span></Heading>
             <Reel />

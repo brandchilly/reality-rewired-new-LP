@@ -12,10 +12,11 @@ export const discover = [
   ['next', 'Your next steps towards income growth'],
 ]
 
+// The same three points are in thank-you.html. Change both.
 export const start = [
-  'Book your call and complete the application carefully.',
-  'We will review your application and speak with you to see if you’re a good fit.',
-  'If you are eligible, we will invite you for a one-on-one clarity call.',
+  ['Application Review', 'Our team will carefully review your responses and goals.'],
+  ['Personalised Callback', 'Expect a call from us within the next 48\u00a0hours.'],
+  ['Your Next Step', 'We’ll understand your goals and explore how Reality Rewired™ can support your journey.'],
 ]
 
 export const fit = [
