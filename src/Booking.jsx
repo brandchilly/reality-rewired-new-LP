@@ -78,7 +78,7 @@ export default function Booking({ onClose }) {
   )
 }
 
-const TYPING = { name: { autoComplete: 'name' }, age: { inputMode: 'numeric' }, phone: { type: 'tel', autoComplete: 'tel' } } // the right keyboard on phones
+const TYPING = { name: { autoComplete: 'name' }, phone: { type: 'tel', autoComplete: 'tel' } } // the right keyboard on phones
 
 // "098765 43210" becomes +919876543210. Other countries need their code.
 const international = (v) => {
@@ -89,12 +89,18 @@ const international = (v) => {
 export function Form() {
   const returned = new URLSearchParams(location.search).get('booking')
   const token = useRef(returned.startsWith('paid') ? ticket.get() : returned)
-  const [a, setA] = useState(() => JSON.parse(draft.get() ?? '{}'))
+  const [a, setA] = useState(() => {
+    const answers = JSON.parse(draft.get() ?? '{}')
+    for (const [key, , , kind] of QUESTIONS) if (Array.isArray(kind) && !kind.includes(answers[key])) delete answers[key] // the list changed since
+    return answers
+  })
   const [tried, setTried] = useState(false) // pressed Submit, so show what is missing
   const [sending, setSending] = useState(false)
   const [no, setNo] = useState(null) // the server's last refusal. lost = it found no payment
   const [paying, setPaying] = useState(false)
   useEffect(() => cameBack.set('yes'), [])
+  const other = a.role === 'Other'
+  const questions = QUESTIONS.flatMap((q) => (other && q[0] === 'role' ? [q, ['role_other', 'Please specify your profession']] : [q]))
 
   const problem = (key) => {
     if (!a[key]?.trim()) return 'This is a required question'
@@ -110,7 +116,7 @@ export function Form() {
   const send = async (unsure) => {
     setSending(true)
     setNo(null)
-    const res = await post('apply', { ...a, token: token.current, phone: international(a.phone), unsure })
+    const res = await post('apply', { ...a, role: other ? `Other: ${a.role_other ?? ''}` : a.role, token: token.current, phone: international(a.phone), unsure })
     if (res.ok) {
       for (const item of [ticket, cameBack, draft]) item.set(null)
       return location.replace('thank-you.html') // replace: "back" must not reopen a finished form
@@ -125,7 +131,7 @@ export function Form() {
   const submit = (e) => {
     e.preventDefault()
     setTried(true)
-    const wrong = QUESTIONS.find(([key]) => problem(key))
+    const wrong = questions.find(([key]) => problem(key))
     if (wrong) e.currentTarget.elements[wrong[0]].focus()
     else send(false)
   }
@@ -140,13 +146,13 @@ export function Form() {
           <p>All questions are required.</p>
           {/* Enter on a phone's keyboard must not send a form that is only half filled in */}
           <form className="questions" noValidate onSubmit={submit} onKeyDown={(e) => e.key === 'Enter' && e.target.matches('input') && e.preventDefault()}>
-            {QUESTIONS.map(([key, question, , kind]) => {
+            {questions.map(([key, question, , kind, hint]) => {
               const wrong = tried && problem(key)
               const field = { name: key, value: a[key] ?? '', onChange: change, required: true, 'aria-invalid': Boolean(wrong) }
               return (
                 <label key={key}>
                   <span>{question}&nbsp;<b aria-hidden="true">*</b></span>
-                  {key === 'phone' && <small>Please use the number you paid with.</small>}
+                  {hint && <small>{hint}</small>}
                   {Array.isArray(kind) ? (
                     <select {...field}>
                       <option value="" disabled>Choose</option>
@@ -162,7 +168,7 @@ export function Form() {
             <button className="cta" disabled={sending}>{sending ? 'Sending…' : no ? 'Submit again' : 'Submit'}</button>
             {no?.lost && <button type="button" className="outline" onClick={() => send(true)}>I have paid, send my form</button>}
             {no?.status === 402 && <p className="fine">Not paid yet? <button type="button" className="link" onClick={() => { cameBack.set(null); setPaying(true) }}>Pay ₹99/-</button></p>}
-            <p className="fine">Private. We never share your details.</p>
+            <p className="fine">Your information is completely confidential and will never be shared with third parties.</p>
           </form>
         </div>
       </section>

@@ -45,8 +45,8 @@ const call = (method, path, body, { cookie, ip = '1.1.1.1', origin = 'https://x.
   }), use)
 const login = async () => (await call('POST', '/admin/login', { id: 'jyoti', password: 'test-password-1' })).headers.get('Set-Cookie')
 const form = {
-  name: 'Asha', age: '35', phone: '+919876543210', role: 'Founder', monthly: '5 lakh', yearly: '20 lakh', area: 'Money', block: 'Fear',
-  why: 'To grow', coaching: 'No', goals: '2X income', discovery: 'Yes', price: 'Yes', invest: 'Yes',
+  name: 'Asha', age: '35-44', phone: '+919876543210', role: 'Founder', yearly: '20 lakh', area: 'Money', block: 'Fear',
+  why: 'To grow', coaching: 'No', goals: '2X income', discovery: 'Yes', price: 'Yes',
 }
 const start = async (change, opts) => { const res = await call('POST', '/start', { utm: { utm_source: 'ig' }, ...change }, opts); return { status: res.status, ...(await res.json()) } }
 const send = async (token, change, opts) => { const res = await call('POST', '/apply', { token, ...form, ...change }, opts); return { status: res.status, ...(await res.json()) } }

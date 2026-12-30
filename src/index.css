@@ -302,14 +302,14 @@ footer { padding-block: 40px; }
 .solo .logo { text-align: left; }
 .solo h1 { margin-top: 56px; font-size: clamp(36px, 5vw, 64px); }
 .solo h1 + p { margin-top: 14px; }
-.solo .start li { text-wrap: balance; } /* no single word on the last line */
+.solo .start li { text-wrap: pretty; } /* no single word on the last line */
 .solo .wrap > p + p, .solo .start ~ p { margin-top: 14px; text-wrap: balance; }
 .solo strong { color: var(--ivory); font-weight: 600; }
 .solo li strong { display: block; }
 .solo .start ~ p a { display: inline-block; padding-block: 12px; } /* easy to hit with a thumb */
 .questions { display: grid; gap: 28px; width: min(760px, 100%); margin: 32px auto 0; padding: 36px; border: var(--line); border-radius: 26px; background: var(--deep); text-align: left; }
 .questions label { display: grid; gap: 10px; color: var(--ivory); font-weight: 500; }
-.questions small { color: var(--sage); font-size: 14px; font-weight: 400; }
+.questions small { text-wrap: pretty; color: var(--sage); font-size: 14px; font-weight: 400; }
 .questions :is(input, select, textarea) { width: 100%; padding: 14px 16px; border: 1px solid rgb(255 255 255 / 0.18); border-radius: 14px; background: var(--ink); color: var(--ivory); font: 400 17px/24px Inter, sans-serif; resize: vertical; color-scheme: dark; }
 .questions [aria-invalid='true'] { border-color: #ffb4a2; }
 .questions .cta { width: 100%; margin-top: 0; }

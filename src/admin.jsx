@@ -31,6 +31,8 @@ const source = (lead) => { // the ad or link that brought them
 const ANSWERS = [
   ...QUESTIONS.filter(([, , title]) => title).map(([key, , title]) => [title, (l) => l.answers[key]]),
   ['Says they paid with', (l) => l.answers.paid_with],
+  // the form asked these two until 29 December 2026
+  ['Monthly turnover / salary', (l) => l.answers.monthly], ['Willing to invest ₹75,000', (l) => l.answers.invest],
   // bookings from before the form
   ['Call time (IST)', (l) => l.slot_start && when(l.slot_start)], ['Describes them', (l) => l.business_type], ['Monthly income', (l) => l.revenue],
   ['Yearly revenue', (l) => l.yearly_revenue], ['Biggest money challenge', (l) => l.challenge],
@@ -85,7 +87,7 @@ function Lead({ lead, statuses, onChange }) {
       <summary>
         <b>{lead.name || 'No name given yet'}</b>
         <span>{lead.slot_start ? `Call: ${when(lead.slot_start)}` : lead.sent_at ? received(lead) : 'Form not filled yet'}</span>
-        <span>{lead.answers.monthly ?? lead.revenue}</span>
+        <span>{lead.answers.yearly ? `${lead.answers.yearly} yearly` : lead.revenue}</span>
         <span className="tags">
           {lead.paid ? <i>₹99 paid</i> : <i className="warn">{lead.page ? 'Payment to check' : 'Not paid'}</i>}
           <i data-status={lead.status}>{lead.status}</i>
