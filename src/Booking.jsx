@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { BRAND, COACH } from './content'
+import { track } from './pixel'
 import { PHONE, QUESTIONS } from './questions'
 
 // The way through: a booking button (Booking) → Razorpay's page → back here with ?booking=… (Form, see main.jsx) → thank-you.html.
@@ -53,6 +54,7 @@ export default function Booking({ onClose }) {
 
   useEffect(() => {
     dialog.current.showModal()
+    if (!cameBack.get()) track('InitiateCheckout')
     open()
     // Pressing "back" on Razorpay's page can bring this page back exactly as it was left.
     const back = (e) => e.persisted && dialog.current?.close()
@@ -119,7 +121,7 @@ export function Form() {
     const res = await post('apply', { ...a, role: other ? `Other: ${a.role_other ?? ''}` : a.role, token: token.current, phone: international(a.phone), unsure })
     if (res.ok) {
       for (const item of [ticket, cameBack, draft]) item.set(null)
-      return location.replace('thank-you.html') // replace: "back" must not reopen a finished form
+      return location.replace('thank-you.html#sent') // replace: "back" must not reopen a finished form
     }
     if (res.token) {
       token.current = res.token

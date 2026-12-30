@@ -37,5 +37,13 @@
         </div>
       </section>
     </main>
+    <script type="module">
+      import { startPixel, track } from '/src/pixel.js'
+      startPixel()
+      if (location.hash === '#sent') {
+        track('Lead')
+        history.replaceState(null, '', location.pathname) // a reload must not count again
+      }
+    </script>
   </body>
 </html>

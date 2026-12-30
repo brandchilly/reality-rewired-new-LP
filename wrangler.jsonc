@@ -4,6 +4,9 @@
   "main": "worker/index.js",
   "compatibility_date": "2026-12-01",
   "observability": { "enabled": true },
+  "routes": [{ "pattern": "learn.coachjyotirani.com", "custom_domain": true }],
+  // Off by default once there are routes. People coming back from a payment still use this address.
+  "workers_dev": true,
   "assets": {
     "directory": "./dist",
     "binding": "ASSETS",
