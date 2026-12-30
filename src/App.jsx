@@ -35,12 +35,24 @@ const clock = (t) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStar
 // A click anywhere plays or pauses. `auto` starts muted on page load, because browsers block autoplay with sound.
 function Video({ src, poster, label, auto = false, children }) {
   const video = useRef(null)
-  const [started, setStarted] = useState(() => auto && !matchMedia('(prefers-reduced-motion: reduce)').matches)
+  const [started, setStarted] = useState(auto)
   const [playing, setPlaying] = useState(false)
   const [muted, setMuted] = useState(started)
   const [unheard, setUnheard] = useState(started)
   const [[time, length], setTime] = useState([0, 0])
-  useEffect(() => { if (started) play(video.current) }, [started]) // more dependable than the autoplay attribute
+  useEffect(() => {
+    if (!started) return
+    const v = video.current
+    play(v) // more dependable than the autoplay attribute
+    if (!auto) return
+    // Phones can refuse that (low power mode, a page opened in the background). So try again when the page is shown and at the first tap.
+    const retry = (e) => { if (!v.closest('.video').contains(e.target)) play(v) } // a tap on the video itself goes to toggle
+    const events = ['visibilitychange', 'touchend', 'click']
+    const stop = () => events.forEach((name) => document.removeEventListener(name, retry))
+    events.forEach((name) => document.addEventListener(name, retry))
+    v.addEventListener('playing', stop, { once: true })
+    return stop
+  }, [started, auto])
 
   const toggle = () => {
     const v = video.current
