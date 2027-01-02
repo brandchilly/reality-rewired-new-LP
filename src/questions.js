@@ -12,7 +12,7 @@ export const QUESTIONS = [
   ['coaching', 'Have you previously experienced any personalised coaching? If yes, please mention the type of coaching and the results you achieved.', 'Coaching before', 'text', 'If not, simply type "No".'],
   ['goals', 'What are your goals and expectations from joining this Reality Rewired Program?', 'Goals and expectations', 'text'],
   ['discovery', 'Please note that this Zoom meeting is an initial discovery call, not a consultation. The purpose is to understand your requirements and explore whether the Reality Rewired Program is the right fit for you. Does this align with your expectations for the meeting?', 'About the discovery call'],
-  ['price', 'The Reality Rewired Program requires an investment of ₹75,000. Would you be comfortable considering this investment if you are selected for the program?', 'About the ₹75,000 investment', '', 'Reply in Yes or No.'],
+  ['price', 'The Reality Rewired Program requires an investment of ₹50,000. Would you be comfortable considering this investment if you are selected for the program?', 'About the investment', '', 'Reply in Yes or No.'],
 ]
 
 export const PHONE = /^\+\d{11,15}$/ // with the country code
